@@ -1,0 +1,1142 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta http-equiv="content-type" content="text/html; charset=utf-8"/>
+	<title></title>
+	<meta name="generator" content="LibreOffice 26.2.0.3 (Linux)"/>
+	<meta name="created" content="00:00:00"/>
+	<meta name="changed" content="00:00:00"/>
+	<style type="text/css">
+		@page { size: 8.5in 11in; margin: 0.79in }
+		p { margin-bottom: 0.1in; line-height: 115%; background: transparent }
+		pre { background: transparent }
+		pre.western { font-family: "Liberation Mono", monospace; font-size: 10pt }
+		pre.cjk { font-family: "Noto Sans Mono CJK SC", monospace; font-size: 10pt }
+		pre.ctl { font-family: "Liberation Mono", monospace; font-size: 10pt }
+	</style>
+</head>
+<body lang="en-US" link="#000080" vlink="#800000" dir="ltr"><pre class="western">import { useState, useEffect, useRef, useCallback, useMemo } from &quot;react&quot;;
+
+// ══════════════════════════════════════════════════════════════
+// ANNA UNIVERSITY GRADE → GRADE POINTS
+// ══════════════════════════════════════════════════════════════
+const GP = { O:10, &quot;A+&quot;:9, A:8, &quot;B+&quot;:7, B:6, C:5, S:10, U:0, UA:0, RA:0, W:0, I:0, &quot;&quot;:0 };
+const gradeToPoint = g =&gt; GP[g] ?? 0;
+const gradeColor   = g =&gt; ({O:&quot;#10b981&quot;,&quot;A+&quot;:&quot;#10b981&quot;,A:&quot;#22c55e&quot;,&quot;B+&quot;:&quot;#84cc16&quot;,B:&quot;#eab308&quot;,C:&quot;#f97316&quot;,S:&quot;#10b981&quot;,U:&quot;#ef4444&quot;,UA:&quot;#ef4444&quot;}[g]||&quot;#64748b&quot;);
+const passGrade    = g =&gt; [&quot;O&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;C&quot;,&quot;S&quot;].includes(g);
+const attColor     = p =&gt; p&gt;=85?&quot;#10b981&quot;:p&gt;=75?&quot;#eab308&quot;:&quot;#ef4444&quot;;
+const initials     = n =&gt; n.split(&quot; &quot;).slice(0,2).map(w=&gt;w[0]).join(&quot;&quot;).toUpperCase();
+
+// ══════════════════════════════════════════════════════════════
+// OFFICIAL RESULT DOCUMENT — PARSED FROM CSE-1.PDF
+// Tagore Institute · Nov/Dec 2025 Exam
+// ══════════════════════════════════════════════════════════════
+
+// Semester 3 subjects (II Year, from PDF)
+const SEM3_SUBJECTS = [
+  {code:&quot;CS3301&quot;, name:&quot;Data Structures &amp; Algorithms&quot;,   credits:4},
+  {code:&quot;CS3311&quot;, name:&quot;DS Lab&quot;,                          credits:2},
+  {code:&quot;CS3351&quot;, name:&quot;Digital Principles &amp; Comp. Org.&quot;,credits:4},
+  {code:&quot;CS3352&quot;, name:&quot;Fundamentals of Data Science&quot;,   credits:4},
+  {code:&quot;CS3361&quot;, name:&quot;C Programming &amp; DS Lab&quot;,         credits:2},
+  {code:&quot;CS3381&quot;, name:&quot;Digital Lab&quot;,                    credits:2},
+  {code:&quot;CS3391&quot;, name:&quot;OOP with Java&quot;,                  credits:4},
+  {code:&quot;GE3361&quot;, name:&quot;Problem Solving &amp; Python&quot;,       credits:4},
+  {code:&quot;MA3354&quot;, name:&quot;Discrete Mathematics&quot;,           credits:4},
+  {code:&quot;NM1113&quot;, name:&quot;Nanoscience (Elective)&quot;,         credits:2},
+];
+
+// Semester 5 subjects (III Year, from PDF)
+const SEM5_SUBJECTS = [
+  {code:&quot;CB3491&quot;, name:&quot;Compiler Design&quot;,                credits:3},
+  {code:&quot;CCS333&quot;, name:&quot;Full Stack Web Development&quot;,     credits:3},
+  {code:&quot;CCS334&quot;, name:&quot;Machine Learning&quot;,               credits:3},
+  {code:&quot;CCS366&quot;, name:&quot;Cloud Computing Lab&quot;,            credits:2},
+  {code:&quot;CS3501&quot;, name:&quot;Theory of Computation&quot;,          credits:4},
+  {code:&quot;CS3551&quot;, name:&quot;Distributed Computing&quot;,          credits:4},
+  {code:&quot;CS3591&quot;, name:&quot;OS &amp; CN Lab&quot;,                    credits:2},
+  {code:&quot;CS8592&quot;, name:&quot;OO Analysis &amp; Design&quot;,           credits:4},
+];
+
+const SEM3_TOTAL_CR = SEM3_SUBJECTS.reduce((s,r)=&gt;s+r.credits,0); // 32
+const SEM5_TOTAL_CR = SEM5_SUBJECTS.reduce((s,r)=&gt;s+r.credits,0); // 25
+
+// ══════════════════════════════════════════════════════════════
+// OFFICIAL RESULTS — extracted from PDF (Semester 3 = II Year)
+// Format: regNo → [grade per subject in SEM3_SUBJECTS order]
+// U/UA = fail, &quot;&quot;= not appeared
+// ══════════════════════════════════════════════════════════════
+const OFF_SEM3 = {
+  &quot;623024104001&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104002&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104003&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104004&quot;:[&quot;A&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104005&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;O&quot;,&quot;U&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104006&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104007&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104008&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104009&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104010&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104011&quot;:[&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;],
+  &quot;623024104012&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104013&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104014&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104015&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104016&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;O&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104017&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104018&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104019&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104020&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104021&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104022&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104023&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104024&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104025&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104026&quot;:[&quot;B&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104027&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104028&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104029&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104030&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104031&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104032&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104033&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104034&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;O&quot;],
+  &quot;623024104035&quot;:[&quot;U&quot;,&quot;O&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104036&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104037&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;A&quot;,&quot;O&quot;],
+  &quot;623024104038&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104039&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104040&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104041&quot;:[&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;,&quot;&quot;],
+  &quot;623024104042&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104043&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104044&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;],
+  &quot;623024104045&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104046&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104047&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;B&quot;,&quot;A+&quot;],
+  &quot;623024104048&quot;:[&quot;B&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104049&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104050&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104051&quot;:[&quot;B+&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;O&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104052&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;,&quot;B&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104053&quot;:[&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104054&quot;:[&quot;B&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104055&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104056&quot;:[&quot;U&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;O&quot;,&quot;U&quot;,&quot;O&quot;,&quot;B+&quot;,&quot;O&quot;],
+  &quot;623024104057&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;O&quot;],
+  &quot;623024104058&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+  &quot;623024104059&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;U&quot;,&quot;A+&quot;],
+};
+
+// Semester 5 results (III Year)
+const OFF_SEM5 = {
+  &quot;623023104001&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104002&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104003&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104004&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104005&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104006&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104007&quot;:[&quot;B&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104008&quot;:[&quot;B&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104009&quot;:[&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104010&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104011&quot;:[&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104012&quot;:[&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104013&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104014&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104015&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104016&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104017&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104018&quot;:[&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104019&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104020&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104021&quot;:[&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104022&quot;:[&quot;B&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104023&quot;:[&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104024&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104025&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104026&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104027&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104028&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104029&quot;:[&quot;U&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104030&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104031&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104032&quot;:[&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;],
+  &quot;623023104033&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104034&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104035&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104036&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104037&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104038&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104039&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104040&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104041&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104042&quot;:[&quot;O&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104043&quot;:[&quot;B&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104044&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;U&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104045&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;U&quot;,&quot;U&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104046&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104048&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104049&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104050&quot;:[&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;A+&quot;],
+  &quot;623023104051&quot;:[&quot;U&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104052&quot;:[&quot;A+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104053&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104054&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104055&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104056&quot;:[&quot;A&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104058&quot;:[&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;A+&quot;,&quot;A+&quot;],
+  &quot;623023104059&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+  &quot;623023104060&quot;:[&quot;B+&quot;,&quot;A&quot;,&quot;A&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;A&quot;,&quot;O&quot;,&quot;O&quot;],
+};
+
+// ══════════════════════════════════════════════════════════════
+// STUDENT DATA — from Excel uploads (name, contact, etc.)
+// ══════════════════════════════════════════════════════════════
+const STUDENTS_RAW = [
+  // II YEAR
+  {r:&quot;623024104001&quot;,n:&quot;ABARNA M&quot;,dh:&quot;D&quot;,m:&quot;8220463946&quot;,e:&quot;abarna.hari66@gmail.com&quot;,f:&quot;D/O MURUGAN&quot;,bg:&quot;AB+ VE&quot;,com:&quot;BC&quot;,yr:2,att:96,pr:86,ab:4,tot:90},
+  {r:&quot;623024104002&quot;,n:&quot;ABDULKALAM S&quot;,dh:&quot;H&quot;,m:&quot;6382198231&quot;,e:&quot;ak7865kalam@gmail.com&quot;,f:&quot;S/O SHIEK SHAFI&quot;,bg:&quot;O+VE&quot;,com:&quot;BCM&quot;,yr:2,att:90,pr:81,ab:9,tot:90},
+  {r:&quot;623024104003&quot;,n:&quot;ABDUL SUBAKHAN A&quot;,dh:&quot;D&quot;,m:&quot;9345489312&quot;,e:&quot;abdullsubahan12345@gmail.com&quot;,f:&quot;S/O ASHARATH ALI&quot;,bg:&quot;B+VE&quot;,com:&quot;BCM&quot;,yr:2,att:90,pr:81,ab:9,tot:90},
+  {r:&quot;623024104004&quot;,n:&quot;ABU USAMA H&quot;,dh:&quot;D&quot;,m:&quot;9087740295&quot;,e:&quot;mohamadhabee877@gmail.com&quot;,f:&quot;S/O HADEEB MOHAMMED&quot;,bg:&quot;A+VE&quot;,com:&quot;BCM&quot;,yr:2,att:79,pr:71,ab:19,tot:90},
+  {r:&quot;623024104005&quot;,n:&quot;ANANDH A&quot;,dh:&quot;D&quot;,m:&quot;6381346944&quot;,e:&quot;anandh13112006@gmail.com&quot;,f:&quot;S/O ARUMAIDURAI&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:94,pr:85,ab:5,tot:90},
+  {r:&quot;623024104006&quot;,n:&quot;BARANI K&quot;,dh:&quot;H&quot;,m:&quot;7845835414&quot;,e:&quot;baraniks1712@gmail.com&quot;,f:&quot;S/O KRISNAMOORTHI&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:70,pr:63,ab:27,tot:90},
+  {r:&quot;623024104007&quot;,n:&quot;BHARATHI M&quot;,dh:&quot;D&quot;,m:&quot;7904757069&quot;,e:&quot;bharathimurugesan62007@gmail.com&quot;,f:&quot;D/O MURUGESAN&quot;,bg:&quot;A+&quot;,com:&quot;BC&quot;,yr:2,att:89,pr:80,ab:10,tot:90},
+  {r:&quot;623024104008&quot;,n:&quot;BHARATHI V&quot;,dh:&quot;D&quot;,m:&quot;7603820268&quot;,e:&quot;bharathivenkatesan@gmail.com&quot;,f:&quot;D/O VENKATESAN&quot;,bg:&quot;A1B+VE&quot;,com:&quot;SC&quot;,yr:2,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623024104009&quot;,n:&quot;CAPTAIN M&quot;,dh:&quot;D&quot;,m:&quot;8072813724&quot;,e:&quot;mjcaptain92@gmail.com&quot;,f:&quot;S/O MURUGESAN&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:94,pr:85,ab:5,tot:90},
+  {r:&quot;623024104010&quot;,n:&quot;CHINNIYAN P&quot;,dh:&quot;D&quot;,m:&quot;9791892524&quot;,e:&quot;sumathispkm@gmail.com&quot;,f:&quot;S/O PERIYASAMI&quot;,bg:&quot;AB+VE&quot;,com:&quot;BC&quot;,yr:2,att:88,pr:79,ab:11,tot:90},
+  {r:&quot;623024104011&quot;,n:&quot;DHANUSH R&quot;,dh:&quot;D&quot;,m:&quot;8122589408&quot;,e:&quot;d67007428@gmail.com&quot;,f:&quot;S/O RAJA&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623024104012&quot;,n:&quot;DHATCHAYENI R&quot;,dh:&quot;D&quot;,m:&quot;9943014537&quot;,e:&quot;dhatchayenidhatchayeni271@gmail.com&quot;,f:&quot;D/O RAJENDIRAN&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:69,pr:62,ab:28,tot:90},
+  {r:&quot;623024104013&quot;,n:&quot;DURAIPANDI A&quot;,dh:&quot;H&quot;,m:&quot;8072523497&quot;,e:&quot;duraipandi807252@gmail.com&quot;,f:&quot;S/O ANNADURAI&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623024104014&quot;,n:&quot;EASWARI R&quot;,dh:&quot;D&quot;,m:&quot;8925110523&quot;,e:&quot;easwari118@gmail.com&quot;,f:&quot;D/O RATHINAVEL&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623024104015&quot;,n:&quot;GOKULAKANNAN S&quot;,dh:&quot;D&quot;,m:&quot;9123508055&quot;,e:&quot;csgokulakannan2005@gmail.com&quot;,f:&quot;S/O SAKTHIVEL&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:84,pr:76,ab:14,tot:90},
+  {r:&quot;623024104016&quot;,n:&quot;HARSHAVARTHINY B&quot;,dh:&quot;D&quot;,m:&quot;9150614577&quot;,e:&quot;harshakumarkumar0@gmail.com&quot;,f:&quot;D/O BALAKUMAR&quot;,bg:&quot;AB+VE&quot;,com:&quot;BC&quot;,yr:2,att:79,pr:71,ab:19,tot:90},
+  {r:&quot;623024104017&quot;,n:&quot;KANISHKA P&quot;,dh:&quot;D&quot;,m:&quot;9790523821&quot;,e:&quot;selvaranipandiyan2407@gmail.com&quot;,f:&quot;D/O PANDIAN&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:97,pr:87,ab:3,tot:90},
+  {r:&quot;623024104018&quot;,n:&quot;KARUNESH M&quot;,dh:&quot;H&quot;,m:&quot;7358315827&quot;,e:&quot;karuneshmurugan59@gmail.com&quot;,f:&quot;S/O MURUGAN&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623024104019&quot;,n:&quot;KATHIRESAN P&quot;,dh:&quot;D&quot;,m:&quot;7092534680&quot;,e:&quot;pmkathiresan6@gmail.com&quot;,f:&quot;S/O PALANIMUTHU&quot;,bg:&quot;A+VE&quot;,com:&quot;SC&quot;,yr:2,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623024104020&quot;,n:&quot;KEERTHANA S&quot;,dh:&quot;D&quot;,m:&quot;6382319556&quot;,e:&quot;srinikadhi.1977@gmail.com&quot;,f:&quot;D/O SIRINIVASAN&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623024104021&quot;,n:&quot;KILLIVALAVAN T&quot;,dh:&quot;H&quot;,m:&quot;9943828692&quot;,e:&quot;killivalavan2007@gmail.com&quot;,f:&quot;S/O TAMILVENDHAN&quot;,bg:&quot;AB+VE&quot;,com:&quot;SC&quot;,yr:2,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623024104022&quot;,n:&quot;LAVANYA S&quot;,dh:&quot;D&quot;,m:&quot;8883508471&quot;,e:&quot;lavansiva2007@gmail.com&quot;,f:&quot;D/O SIVAPERUMAL&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:78,pr:70,ab:20,tot:90},
+  {r:&quot;623024104023&quot;,n:&quot;MADUMATHI S&quot;,dh:&quot;H&quot;,m:&quot;8610942708&quot;,e:&quot;madhumathimadhumathi5554@gmail.com&quot;,f:&quot;D/O SHANGUMAN&quot;,bg:&quot;B+VE&quot;,com:&quot;MBC&quot;,yr:2,att:83,pr:75,ab:15,tot:90},
+  {r:&quot;623024104024&quot;,n:&quot;MAHADEVI E&quot;,dh:&quot;D&quot;,m:&quot;8778304507&quot;,e:&quot;malarmaha60@gmail.com&quot;,f:&quot;D/O ELAIYAPERUMAL&quot;,bg:&quot;O+VE&quot;,com:&quot;SCA&quot;,yr:2,att:95,pr:86,ab:4,tot:90},
+  {r:&quot;623024104025&quot;,n:&quot;MAHALAKSHMI C&quot;,dh:&quot;H&quot;,m:&quot;8838239731&quot;,e:&quot;mahalakshmi.c557@gmail.com&quot;,f:&quot;D/O CHIDHAMBARAM&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:75,pr:68,ab:22,tot:90},
+  {r:&quot;623024104026&quot;,n:&quot;MAHARAJA M&quot;,dh:&quot;H&quot;,m:&quot;9361240039&quot;,e:&quot;maha637424m@gmail.com&quot;,f:&quot;S/O MURUGAN&quot;,bg:&quot;A+VE&quot;,com:&quot;MBC&quot;,yr:2,att:93,pr:84,ab:6,tot:90},
+  {r:&quot;623024104027&quot;,n:&quot;MANIVEL V K&quot;,dh:&quot;D&quot;,m:&quot;8220940483&quot;,e:&quot;vel930568@gmail.com&quot;,f:&quot;S/O VADIVEL&quot;,bg:&quot;A+VE&quot;,com:&quot;SC&quot;,yr:2,att:95,pr:86,ab:4,tot:90},
+  {r:&quot;623024104028&quot;,n:&quot;NAJMUDEEN S&quot;,dh:&quot;D&quot;,m:&quot;7502255543&quot;,e:&quot;najmudeenn51@gmail.com&quot;,f:&quot;S/O SOWKATH ALI&quot;,bg:&quot;AB+VE&quot;,com:&quot;BCM&quot;,yr:2,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623024104029&quot;,n:&quot;NARESH M&quot;,dh:&quot;D&quot;,m:&quot;7305519881&quot;,e:&quot;nareshnaresh03112005@gmail.com&quot;,f:&quot;S/O MANICKAVEL&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:90,pr:81,ab:9,tot:90},
+  {r:&quot;623024104030&quot;,n:&quot;NARMATHA S&quot;,dh:&quot;D&quot;,m:&quot;9025979585&quot;,e:&quot;narmathab2023@gmail.com&quot;,f:&quot;D/O SARAVANAN&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:69,pr:62,ab:28,tot:90},
+  {r:&quot;623024104031&quot;,n:&quot;NITHISHROSHAN E&quot;,dh:&quot;D&quot;,m:&quot;7339318184&quot;,e:&quot;enitheeshroshan101@gmail.com&quot;,f:&quot;S/O ELAVARASAN&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:87,pr:78,ab:12,tot:90},
+  {r:&quot;623024104032&quot;,n:&quot;PRADHAPRAJ N&quot;,dh:&quot;D&quot;,m:&quot;7418088796&quot;,e:&quot;pradhapraj2006@gmail.com&quot;,f:&quot;S/O NADARAJAN&quot;,bg:&quot;A+VE&quot;,com:&quot;SCA&quot;,yr:2,att:70,pr:63,ab:27,tot:90},
+  {r:&quot;623024104033&quot;,n:&quot;PRAVIN M&quot;,dh:&quot;H&quot;,m:&quot;7845247322&quot;,e:&quot;pravin6496@gmail.com&quot;,f:&quot;S/O MANIKANDAN&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623024104034&quot;,n:&quot;PRIYADHARSHINI T&quot;,dh:&quot;D&quot;,m:&quot;9791888672&quot;,e:&quot;priyadharshinimaha192007@gmail.com&quot;,f:&quot;D/O THANGARASU&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623024104035&quot;,n:&quot;RAMESH A&quot;,dh:&quot;D&quot;,m:&quot;8248480423&quot;,e:&quot;rameshramesh.apvvr1234@gmail.com&quot;,f:&quot;S/O AZHAGUDURAI&quot;,bg:&quot;AB-VE&quot;,com:&quot;MBC&quot;,yr:2,att:79,pr:71,ab:19,tot:90},
+  {r:&quot;623024104036&quot;,n:&quot;RAMYA P&quot;,dh:&quot;D&quot;,m:&quot;6383209322&quot;,e:&quot;ramya23052007@gmail.com&quot;,f:&quot;D/O PERIYASAMY&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:89,pr:80,ab:10,tot:90},
+  {r:&quot;623024104037&quot;,n:&quot;RAVEENA R&quot;,dh:&quot;D&quot;,m:&quot;7548831358&quot;,e:&quot;raveena061106@gmail.com&quot;,f:&quot;D/O RAJENDRAN&quot;,bg:&quot;O+VE&quot;,com:&quot;BC&quot;,yr:2,att:85,pr:76,ab:14,tot:90},
+  {r:&quot;623024104038&quot;,n:&quot;ROHITH V&quot;,dh:&quot;H&quot;,m:&quot;7871514785&quot;,e:&quot;rvrohith70@gmail.com&quot;,f:&quot;S/O VELU&quot;,bg:&quot;A+VE&quot;,com:&quot;SC&quot;,yr:2,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623024104039&quot;,n:&quot;SANJAIARAVINTH S&quot;,dh:&quot;D&quot;,m:&quot;9360007144&quot;,e:&quot;sanjaiaravinth8888@gmail.com&quot;,f:&quot;S/O SUBRAMANI&quot;,bg:&quot;AB+VE&quot;,com:&quot;SC&quot;,yr:2,att:88,pr:79,ab:11,tot:90},
+  {r:&quot;623024104040&quot;,n:&quot;SANJAY R&quot;,dh:&quot;D&quot;,m:&quot;9585061913&quot;,e:&quot;sanjay12377x@gmail.com&quot;,f:&quot;S/O RAJASHANMUGAM&quot;,bg:&quot;O+VE&quot;,com:&quot;BC&quot;,yr:2,att:90,pr:81,ab:9,tot:90},
+  {r:&quot;623024104041&quot;,n:&quot;SANJEEV S&quot;,dh:&quot;H&quot;,m:&quot;8396887787&quot;,e:&quot;sanjeevsanjeev4295@gmail.com&quot;,f:&quot;S/O SANKAR&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:96,pr:86,ab:4,tot:90},
+  {r:&quot;623024104042&quot;,n:&quot;SANTHOSH K C&quot;,dh:&quot;D&quot;,m:&quot;9342799200&quot;,e:&quot;santhoshsanjay357@gmail.com&quot;,f:&quot;S/O CHINNADURAI&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:85,pr:76,ab:14,tot:90},
+  {r:&quot;623024104043&quot;,n:&quot;SANTHOSHKUMAR G&quot;,dh:&quot;D&quot;,m:&quot;7418581694&quot;,e:&quot;munisiva54321@gmail.com&quot;,f:&quot;S/O GUNASEKAR&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:93,pr:84,ab:6,tot:90},
+  {r:&quot;623024104044&quot;,n:&quot;SANTHOSHKUMAR M&quot;,dh:&quot;D&quot;,m:&quot;6379541202&quot;,e:&quot;murugesansanthosh547@gmail.com&quot;,f:&quot;S/O MURUGESAN&quot;,bg:&quot;A+VE&quot;,com:&quot;ST&quot;,yr:2,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623024104045&quot;,n:&quot;SARATHI M&quot;,dh:&quot;D&quot;,m:&quot;8610797508&quot;,e:&quot;sarathisarathi27300@gmail.com&quot;,f:&quot;S/O MANI&quot;,bg:&quot;B+VE&quot;,com:&quot;SC&quot;,yr:2,att:94,pr:85,ab:5,tot:90},
+  {r:&quot;623024104046&quot;,n:&quot;SILAMBU ARASI T&quot;,dh:&quot;D&quot;,m:&quot;8098222033&quot;,e:&quot;silamuarasaia@gmail.com&quot;,f:&quot;D/O THAGAMANI&quot;,bg:&quot;AB+VE&quot;,com:&quot;SC&quot;,yr:2,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623024104047&quot;,n:&quot;SIVAGURUNATHAN K&quot;,dh:&quot;D&quot;,m:&quot;6382404446&quot;,e:&quot;sivagurunathan090@gmail.com&quot;,f:&quot;S/O KUMAR&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:2,att:98,pr:88,ab:2,tot:90},
+  {r:&quot;623024104048&quot;,n:&quot;SIVARANJINI P&quot;,dh:&quot;D&quot;,m:&quot;9360081665&quot;,e:&quot;sivaranjiniperiyasamy2006@gmail.com&quot;,f:&quot;D/O PERIYASAMY&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:79,pr:71,ab:19,tot:90},
+  {r:&quot;623024104049&quot;,n:&quot;SOWMIYA M&quot;,dh:&quot;D&quot;,m:&quot;6374278225&quot;,e:&quot;rjshwrrajeshwarim@gmail.com&quot;,f:&quot;D/O MANIKANDAN&quot;,bg:&quot;B+VE&quot;,com:&quot;MBC&quot;,yr:2,att:90,pr:81,ab:9,tot:90},
+  {r:&quot;623024104050&quot;,n:&quot;SRINIVASAN V&quot;,dh:&quot;D&quot;,m:&quot;9345082992&quot;,e:&quot;sirinvasan10092006@gmail.com&quot;,f:&quot;S/O VENGADACHALAM&quot;,bg:&quot;O+VE&quot;,com:&quot;BC&quot;,yr:2,att:81,pr:73,ab:17,tot:90},
+  {r:&quot;623024104051&quot;,n:&quot;SWETHA M&quot;,dh:&quot;H&quot;,m:&quot;9486630603&quot;,e:&quot;mswetha2375@gmail.com&quot;,f:&quot;D/O MARIYAPPAN&quot;,bg:&quot;B+VE&quot;,com:&quot;MBC&quot;,yr:2,att:77,pr:69,ab:21,tot:90},
+  {r:&quot;623024104052&quot;,n:&quot;TAMILMARAN P&quot;,dh:&quot;D&quot;,m:&quot;6380163232&quot;,e:&quot;maran734363@gmail.com&quot;,f:&quot;S/O PARASURAMAN&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623024104053&quot;,n:&quot;THARANNATH V&quot;,dh:&quot;D&quot;,m:&quot;9342554090&quot;,e:&quot;naththaran3@gmail.com&quot;,f:&quot;S/O VIJAYARAJAN&quot;,bg:&quot;B+VE&quot;,com:&quot;MBC&quot;,yr:2,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623024104054&quot;,n:&quot;VARSHA M&quot;,dh:&quot;D&quot;,m:&quot;6379687424&quot;,e:&quot;varshamanivannan63@gmail.com&quot;,f:&quot;D/O MANIVANNAN&quot;,bg:&quot;B+VE&quot;,com:&quot;BC&quot;,yr:2,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623024104055&quot;,n:&quot;VASANTH KUMAR V&quot;,dh:&quot;D&quot;,m:&quot;6369159697&quot;,e:&quot;vasanthvel247@gmail.com&quot;,f:&quot;S/O S.VELMURUGAN&quot;,bg:&quot;O+VE&quot;,com:&quot;MBC&quot;,yr:2,att:89,pr:80,ab:10,tot:90},
+  {r:&quot;623024104056&quot;,n:&quot;VIDHYASANKAR S&quot;,dh:&quot;D&quot;,m:&quot;9092536150&quot;,e:&quot;sureshsabari231@gmail.com&quot;,f:&quot;S/O SURESH&quot;,bg:&quot;A+VE&quot;,com:&quot;SC&quot;,yr:2,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623024104057&quot;,n:&quot;VIVEGA S&quot;,dh:&quot;H&quot;,m:&quot;6382081380&quot;,e:&quot;vivevivega2@gmail.com&quot;,f:&quot;D/O SURESH KUMAR&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:68,pr:61,ab:29,tot:90},
+  {r:&quot;623024104058&quot;,n:&quot;YUGABHARATHI P&quot;,dh:&quot;H&quot;,m:&quot;6379339949&quot;,e:&quot;bharathiyuga842007@gmail.com&quot;,f:&quot;S/O PUVALINGAM&quot;,bg:&quot;O+VE&quot;,com:&quot;BC&quot;,yr:2,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623024104059&quot;,n:&quot;YUVARAJ R&quot;,dh:&quot;H&quot;,m:&quot;8838412629&quot;,e:&quot;yuvaayuvaraji@gmail.com&quot;,f:&quot;S/O RAMESH&quot;,bg:&quot;O+VE&quot;,com:&quot;SC&quot;,yr:2,att:87,pr:78,ab:12,tot:90},
+  // III YEAR
+  {r:&quot;623023104001&quot;,n:&quot;ABARNA G&quot;,dh:&quot;D&quot;,m:&quot;9043244907&quot;,e:&quot;abarnasekaran89@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623023104002&quot;,n:&quot;ABINESH R&quot;,dh:&quot;D&quot;,m:&quot;8012775252&quot;,e:&quot;abinesh.ramesh06@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:84,pr:76,ab:14,tot:90},
+  {r:&quot;623023104003&quot;,n:&quot;ABIPRIYA M&quot;,dh:&quot;D&quot;,m:&quot;6383961804&quot;,e:&quot;mkesavan1704@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:70,pr:63,ab:27,tot:90},
+  {r:&quot;623023104004&quot;,n:&quot;ABISHEK R&quot;,dh:&quot;D&quot;,m:&quot;7448441127&quot;,e:&quot;abishek152006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:81,pr:73,ab:17,tot:90},
+  {r:&quot;623023104005&quot;,n:&quot;ARCHANA C&quot;,dh:&quot;D&quot;,m:&quot;6369933964&quot;,e:&quot;archanachidambaram1611@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623023104006&quot;,n:&quot;ARULKUMARAN K&quot;,dh:&quot;D&quot;,m:&quot;9787115182&quot;,e:&quot;kumaresanarul2005@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:91,pr:82,ab:8,tot:90},
+  {r:&quot;623023104007&quot;,n:&quot;BAVITHRAN V&quot;,dh:&quot;D&quot;,m:&quot;9943384514&quot;,e:&quot;Velmuruganragul1975@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:89,pr:80,ab:10,tot:90},
+  {r:&quot;623023104008&quot;,n:&quot;BOOPATHIRAJA S&quot;,dh:&quot;D&quot;,m:&quot;9043796783&quot;,e:&quot;sboopathiraja450@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623023104009&quot;,n:&quot;CHANDIRABOSE J&quot;,dh:&quot;D&quot;,m:&quot;6381405543&quot;,e:&quot;sgsubash8668@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:78,pr:70,ab:20,tot:90},
+  {r:&quot;623023104010&quot;,n:&quot;DHANALAKSHMI D&quot;,dh:&quot;D&quot;,m:&quot;6385913543&quot;,e:&quot;dhanalakshmidharma05@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:70,pr:63,ab:27,tot:90},
+  {r:&quot;623023104011&quot;,n:&quot;DHINESHKUMAR S&quot;,dh:&quot;D&quot;,m:&quot;9655863460&quot;,e:&quot;digdinesh123@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:69,pr:62,ab:28,tot:90},
+  {r:&quot;623023104012&quot;,n:&quot;ELAVARASAN E&quot;,dh:&quot;D&quot;,m:&quot;8344221673&quot;,e:&quot;elangomadhanmadhan@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623023104013&quot;,n:&quot;GOKILA K&quot;,dh:&quot;D&quot;,m:&quot;8270911075&quot;,e:&quot;gokilakattimuthu1577@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:92,pr:83,ab:7,tot:90},
+  {r:&quot;623023104014&quot;,n:&quot;GOMATHI B&quot;,dh:&quot;D&quot;,m:&quot;7339048062&quot;,e:&quot;gomathib253@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623023104015&quot;,n:&quot;INDHUMATHI K&quot;,dh:&quot;D&quot;,m:&quot;7845146938&quot;,e:&quot;i65390455@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:89,pr:80,ab:10,tot:90},
+  {r:&quot;623023104016&quot;,n:&quot;JAYAPRAKASH J&quot;,dh:&quot;D&quot;,m:&quot;9344281434&quot;,e:&quot;jaya59577@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:84,pr:76,ab:14,tot:90},
+  {r:&quot;623023104017&quot;,n:&quot;KARTHICK R&quot;,dh:&quot;D&quot;,m:&quot;9751069828&quot;,e:&quot;Kr138532@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623023104018&quot;,n:&quot;KAVINDASS S&quot;,dh:&quot;D&quot;,m:&quot;9965644158&quot;,e:&quot;kavindass003@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:83,pr:75,ab:15,tot:90},
+  {r:&quot;623023104019&quot;,n:&quot;KAVIYA K&quot;,dh:&quot;D&quot;,m:&quot;7395863178&quot;,e:&quot;kaviyakaruppasamy9@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:82,pr:74,ab:16,tot:90},
+  {r:&quot;623023104020&quot;,n:&quot;KIRUTHIKA M&quot;,dh:&quot;D&quot;,m:&quot;9360677487&quot;,e:&quot;kiruthikamurugesan175@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:74,pr:67,ab:23,tot:90},
+  {r:&quot;623023104021&quot;,n:&quot;KISHORE V&quot;,dh:&quot;D&quot;,m:&quot;9345782201&quot;,e:&quot;Kishorehandball42@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:74,pr:67,ab:23,tot:90},
+  {r:&quot;623023104022&quot;,n:&quot;KUMAR S&quot;,dh:&quot;D&quot;,m:&quot;8940481925&quot;,e:&quot;s.kumar894048@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:93,pr:84,ab:6,tot:90},
+  {r:&quot;623023104023&quot;,n:&quot;MOHANRAJ V&quot;,dh:&quot;D&quot;,m:&quot;9342575911&quot;,e:&quot;mjsmohan81@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:79,pr:71,ab:19,tot:90},
+  {r:&quot;623023104024&quot;,n:&quot;MUNIYAPPAN S&quot;,dh:&quot;D&quot;,m:&quot;9342888780&quot;,e:&quot;captionjacksparrow145@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SCA&quot;,yr:3,att:74,pr:67,ab:23,tot:90},
+  {r:&quot;623023104025&quot;,n:&quot;MURALIDHARAN K&quot;,dh:&quot;D&quot;,m:&quot;9042679874&quot;,e:&quot;k.muralidharan258@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623023104026&quot;,n:&quot;MUTHURAMAN M&quot;,dh:&quot;D&quot;,m:&quot;9344016833&quot;,e:&quot;msathishm0107@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:68,pr:61,ab:29,tot:90},
+  {r:&quot;623023104027&quot;,n:&quot;NANDHAKUMAR M&quot;,dh:&quot;D&quot;,m:&quot;6385141929&quot;,e:&quot;nandhujan21106@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:92,pr:83,ab:7,tot:90},
+  {r:&quot;623023104028&quot;,n:&quot;NATHIYA A&quot;,dh:&quot;D&quot;,m:&quot;6379019439&quot;,e:&quot;arunalagumannan009@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;ST&quot;,yr:3,att:98,pr:88,ab:2,tot:90},
+  {r:&quot;623023104029&quot;,n:&quot;NITHYASREE M&quot;,dh:&quot;D&quot;,m:&quot;8940018352&quot;,e:&quot;nithyashree1675@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:93,pr:84,ab:6,tot:90},
+  {r:&quot;623023104030&quot;,n:&quot;NIVETHA K&quot;,dh:&quot;D&quot;,m:&quot;8072100530&quot;,e:&quot;nivethakaruppan583@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:75,pr:68,ab:22,tot:90},
+  {r:&quot;623023104031&quot;,n:&quot;NIVETHA S&quot;,dh:&quot;D&quot;,m:&quot;9791925359&quot;,e:&quot;niveprinces2005@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SCA&quot;,yr:3,att:69,pr:62,ab:28,tot:90},
+  {r:&quot;623023104032&quot;,n:&quot;PANNEERSELVAM K&quot;,dh:&quot;D&quot;,m:&quot;9629225147&quot;,e:&quot;panneerselvam21052006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:73,pr:66,ab:24,tot:90},
+  {r:&quot;623023104033&quot;,n:&quot;PARAMESHWARI R&quot;,dh:&quot;D&quot;,m:&quot;8754944652&quot;,e:&quot;parameshwarir2006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:77,pr:69,ab:21,tot:90},
+  {r:&quot;623023104034&quot;,n:&quot;PERUMAL M&quot;,dh:&quot;D&quot;,m:&quot;9345313148&quot;,e:&quot;mdperumal2006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:97,pr:87,ab:3,tot:90},
+  {r:&quot;623023104035&quot;,n:&quot;PRABAVATHI V&quot;,dh:&quot;D&quot;,m:&quot;9043166773&quot;,e:&quot;Danamvelu814@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:93,pr:84,ab:6,tot:90},
+  {r:&quot;623023104036&quot;,n:&quot;PRAKASHRAJ S&quot;,dh:&quot;D&quot;,m:&quot;9626103110&quot;,e:&quot;prakashrajprakashraj531@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:98,pr:88,ab:2,tot:90},
+  {r:&quot;623023104037&quot;,n:&quot;PRATHISH KUMAR K&quot;,dh:&quot;D&quot;,m:&quot;7397007621&quot;,e:&quot;pprathishkamalk@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:68,pr:61,ab:29,tot:90},
+  {r:&quot;623023104038&quot;,n:&quot;PRAVEENKUMAR S&quot;,dh:&quot;D&quot;,m:&quot;9940939590&quot;,e:&quot;worldbreakerpraveen90@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623023104039&quot;,n:&quot;PRAVEENRAJ V&quot;,dh:&quot;D&quot;,m:&quot;9500659992&quot;,e:&quot;praveenjadu555@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:81,pr:73,ab:17,tot:90},
+  {r:&quot;623023104040&quot;,n:&quot;PREMALATHA M&quot;,dh:&quot;D&quot;,m:&quot;9080236778&quot;,e:&quot;premaprema5239@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:78,pr:70,ab:20,tot:90},
+  {r:&quot;623023104041&quot;,n:&quot;RAJALAKSHMI S&quot;,dh:&quot;D&quot;,m:&quot;7812861085&quot;,e:&quot;sprajkumar50@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623023104042&quot;,n:&quot;RAMYA V&quot;,dh:&quot;D&quot;,m:&quot;6379182122&quot;,e:&quot;ramyaviji888@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:81,pr:73,ab:17,tot:90},
+  {r:&quot;623023104043&quot;,n:&quot;RANJITH A M&quot;,dh:&quot;D&quot;,m:&quot;8248671457&quot;,e:&quot;ranjithmbharathi2006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:72,pr:65,ab:25,tot:90},
+  {r:&quot;623023104044&quot;,n:&quot;RANJITH KUMAR R&quot;,dh:&quot;D&quot;,m:&quot;9600442936&quot;,e:&quot;kr0919401@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:73,pr:66,ab:24,tot:90},
+  {r:&quot;623023104045&quot;,n:&quot;RASU K&quot;,dh:&quot;D&quot;,m:&quot;6380341428&quot;,e:&quot;sivaramya2002@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:88,pr:79,ab:11,tot:90},
+  {r:&quot;623023104046&quot;,n:&quot;SANGKUZHALI M&quot;,dh:&quot;D&quot;,m:&quot;6382081153&quot;,e:&quot;sanguzhalim@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:75,pr:68,ab:22,tot:90},
+  {r:&quot;623023104048&quot;,n:&quot;SARANYA V&quot;,dh:&quot;D&quot;,m:&quot;9361197118&quot;,e:&quot;jananipriya652@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:92,pr:83,ab:7,tot:90},
+  {r:&quot;623023104049&quot;,n:&quot;SARATHA K&quot;,dh:&quot;D&quot;,m:&quot;8220934238&quot;,e:&quot;saratha2505@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:86,pr:77,ab:13,tot:90},
+  {r:&quot;623023104050&quot;,n:&quot;SHAKTHI R&quot;,dh:&quot;D&quot;,m:&quot;7904799969&quot;,e:&quot;shakthiswag472006@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:80,pr:72,ab:18,tot:90},
+  {r:&quot;623023104051&quot;,n:&quot;SIDHIQKASH D&quot;,dh:&quot;D&quot;,m:&quot;9442725878&quot;,e:&quot;sidhekash1112@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:69,pr:62,ab:28,tot:90},
+  {r:&quot;623023104052&quot;,n:&quot;SINDHUJA S&quot;,dh:&quot;D&quot;,m:&quot;6382299001&quot;,e:&quot;gangadevi1891987@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;MBC&quot;,yr:3,att:72,pr:65,ab:25,tot:90},
+  {r:&quot;623023104053&quot;,n:&quot;SUBA S&quot;,dh:&quot;D&quot;,m:&quot;6382091564&quot;,e:&quot;subas4769@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:84,pr:76,ab:14,tot:90},
+  {r:&quot;623023104054&quot;,n:&quot;TAMILMANI D&quot;,dh:&quot;D&quot;,m:&quot;9159645949&quot;,e:&quot;d.tamilmani007@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:76,pr:68,ab:22,tot:90},
+  {r:&quot;623023104055&quot;,n:&quot;THAYASRI A&quot;,dh:&quot;D&quot;,m:&quot;8825673594&quot;,e:&quot;THAYASRITHAYASRI22@GMAIL.COM&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:78,pr:70,ab:20,tot:90},
+  {r:&quot;623023104056&quot;,n:&quot;VAISHNAVI M&quot;,dh:&quot;D&quot;,m:&quot;9344336559&quot;,e:&quot;vaishnavisri65@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:77,pr:69,ab:21,tot:90},
+  {r:&quot;623023104058&quot;,n:&quot;VINOTHINI S&quot;,dh:&quot;D&quot;,m:&quot;7639151379&quot;,e:&quot;thinia584@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:81,pr:73,ab:17,tot:90},
+  {r:&quot;623023104059&quot;,n:&quot;VISHNU HARI CHANDRAN M&quot;,dh:&quot;D&quot;,m:&quot;8122099842&quot;,e:&quot;vishnuharichandran129@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;SC&quot;,yr:3,att:97,pr:87,ab:3,tot:90},
+  {r:&quot;623023104060&quot;,n:&quot;VITHISH R&quot;,dh:&quot;D&quot;,m:&quot;8072497346&quot;,e:&quot;vithishraja6@gmail.com&quot;,f:&quot;&quot;,bg:&quot;&quot;,com:&quot;BC&quot;,yr:3,att:77,pr:69,ab:21,tot:90},
+];
+
+// ── Build complete student objects with official results ──
+const calcGPAFromGrades = (grades, subjects) =&gt; {
+  const tc = subjects.reduce((s,r)=&gt;s+r.credits,0);
+  const ws = grades.reduce((s,g,i)=&gt;s+(gradeToPoint(g||&quot;&quot;)*(subjects[i]?.credits||0)),0);
+  return tc&gt;0 ? parseFloat((ws/tc).toFixed(2)) : 0;
+};
+
+const buildStudent = (raw) =&gt; {
+  const grades = raw.yr===2
+    ? (OFF_SEM3[raw.r] || new Array(SEM3_SUBJECTS.length).fill(&quot;&quot;))
+    : (OFF_SEM5[raw.r] || new Array(SEM5_SUBJECTS.length).fill(&quot;&quot;));
+  const subjects = raw.yr===2 ? SEM3_SUBJECTS : SEM5_SUBJECTS;
+  const gpa = calcGPAFromGrades(grades, subjects);
+  const failedSubjects = grades.filter((g,i)=&gt;subjects[i]&amp;&amp;!passGrade(g)&amp;&amp;g!==&quot;&quot;).length;
+  const sem = raw.yr===2 ? 3 : 5;
+  return { ...raw, grades, subjects, gpa, sem, failedSubjects };
+};
+
+const ALL_STUDENTS = STUDENTS_RAW.map(buildStudent);
+const YEAR2 = ALL_STUDENTS.filter(s=&gt;s.yr===2);
+const YEAR3 = ALL_STUDENTS.filter(s=&gt;s.yr===3);
+
+// ── Faculty credentials ──
+const FACULTY = [
+  {id:&quot;9994001234&quot;,password:&quot;999400&quot;,name:&quot;Dr. R. Kavitha&quot;,role:&quot;Head of Department&quot;,dept:&quot;CSE&quot;},
+  {id:&quot;9994001235&quot;,password:&quot;999400&quot;,name:&quot;Dr. S. Murugesan&quot;,role:&quot;Associate Professor&quot;,dept:&quot;CSE&quot;},
+  {id:&quot;9994001236&quot;,password:&quot;999400&quot;,name:&quot;Prof. A. Priya&quot;,role:&quot;Assistant Professor&quot;,dept:&quot;CSE&quot;},
+];
+
+// ── Build RAG Knowledge Base ──
+const buildKnowledgeBase = () =&gt; {
+  const lines = [];
+  lines.push(&quot;=== ANNA UNIVERSITY GRADE SYSTEM (Tagore Institute, CSE) ===&quot;);
+  lines.push(&quot;O=10GP, A+=9GP, A=8GP, B+=7GP, B=6GP, C=5GP, S=10GP(Practical), U/UA=0GP(Fail)&quot;);
+  lines.push(&quot;GPA = Σ(Grade Points × Credits) / Σ Credits&quot;);
+  lines.push(&quot;CGPA = Σ(All Semesters Grade Points × Credits) / Σ All Credits&quot;);
+  lines.push(&quot;&quot;);
+  lines.push(&quot;=== SEMESTER 3 SUBJECTS (II Year) — Total 32 Credits ===&quot;);
+  SEM3_SUBJECTS.forEach(s=&gt;lines.push(`${s.code} | ${s.name} | ${s.credits} credits`));
+  lines.push(&quot;&quot;);
+  lines.push(&quot;=== SEMESTER 5 SUBJECTS (III Year) — Total 25 Credits ===&quot;);
+  SEM5_SUBJECTS.forEach(s=&gt;lines.push(`${s.code} | ${s.name} | ${s.credits} credits`));
+  lines.push(&quot;&quot;);
+  lines.push(&quot;=== STUDENT RESULTS (Official — Nov/Dec 2025 Exam) ===&quot;);
+  ALL_STUDENTS.forEach(s =&gt; {
+    const gradeStr = s.grades.map((g,i)=&gt;`${s.subjects[i]?.name}:${g||&quot;NA&quot;}`).join(&quot;, &quot;);
+    const failures = s.grades.filter((g,i)=&gt;s.subjects[i]&amp;&amp;!passGrade(g)&amp;&amp;g!==&quot;&quot;).length;
+    lines.push(`${s.r} | ${s.n} | Year:${s.yr} | Sem:${s.sem} | GPA:${s.gpa} | Att:${s.att}% | Failures:${failures} | ${gradeStr}`);
+  });
+  return lines.join(&quot;\n&quot;);
+};
+
+const KNOWLEDGE_BASE = buildKnowledgeBase();
+
+// ── Storage ──
+const STORE = {
+  get:  async k =&gt; { try { const r=await window.storage.get(k); return r?JSON.parse(r.value):null; } catch { return null; } },
+  set:  async (k,v) =&gt; { try { await window.storage.set(k,JSON.stringify(v)); return true; } catch { return false; } },
+  list: async pfx =&gt; { try { const r=await window.storage.list(pfx); return r?.keys||[]; } catch { return []; } },
+};
+
+// ── Styles ──
+const C={navy:&quot;#0a1628&quot;,navy2:&quot;#0c1d38&quot;,acc:&quot;#10b981&quot;,accD:&quot;#059669&quot;,gold:&quot;#f59e0b&quot;,danger:&quot;#ef4444&quot;,muted:&quot;#64748b&quot;,white:&quot;#f1f5f9&quot;,border:&quot;rgba(16,185,129,0.18)&quot;,glow:&quot;rgba(16,185,129,0.15)&quot;};
+const glass={background:&quot;rgba(12,22,45,0.78)&quot;,backdropFilter:&quot;blur(18px) saturate(1.4)&quot;,border:`1px solid ${C.border}`,borderRadius:14};
+const inp={background:&quot;rgba(8,18,38,0.9)&quot;,border:`1px solid ${C.border}`,borderRadius:9,color:C.white,padding:&quot;10px 14px&quot;,fontFamily:&quot;inherit&quot;,fontSize:14,outline:&quot;none&quot;,width:&quot;100%&quot;,boxSizing:&quot;border-box&quot;};
+const btnP={background:`linear-gradient(135deg,${C.acc},${C.accD})`,color:&quot;#fff&quot;,border:&quot;none&quot;,borderRadius:9,padding:&quot;10px 20px&quot;,fontFamily:&quot;inherit&quot;,fontWeight:600,fontSize:14,cursor:&quot;pointer&quot;,letterSpacing:.3};
+const btnS={background:`rgba(16,185,129,0.1)`,color:C.acc,border:`1px solid ${C.border}`,borderRadius:9,padding:&quot;9px 18px&quot;,fontFamily:&quot;inherit&quot;,fontWeight:500,fontSize:13,cursor:&quot;pointer&quot;};
+const btnD={background:&quot;rgba(239,68,68,0.1)&quot;,color:C.danger,border:&quot;1px solid rgba(239,68,68,0.25)&quot;,borderRadius:9,padding:&quot;9px 16px&quot;,fontFamily:&quot;inherit&quot;,fontSize:13,cursor:&quot;pointer&quot;};
+const pill=(color,bg)=&gt;({display:&quot;inline-flex&quot;,alignItems:&quot;center&quot;,padding:&quot;3px 10px&quot;,borderRadius:20,fontSize:11,fontWeight:600,letterSpacing:.4,color,background:bg||color+&quot;22&quot;});
+
+// ── Components ──
+const Avatar=({name,size=36,color=&quot;#10b981&quot;})=&gt;(&lt;div style={{width:size,height:size,borderRadius:&quot;50%&quot;,background:`${color}22`,border:`1.5px solid ${color}44`,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;center&quot;,fontSize:size*.36,fontWeight:700,color,flexShrink:0}}&gt;{initials(name)}&lt;/div&gt;);
+const Bar=({val,max=100,color=&quot;#10b981&quot;,h=6})=&gt;(&lt;div style={{height:h,borderRadius:3,background:&quot;rgba(255,255,255,.07)&quot;,overflow:&quot;hidden&quot;}}&gt;&lt;div style={{width:`${Math.min(100,(val/max)*100)}%`,height:&quot;100%&quot;,background:`linear-gradient(90deg,${color},${color}bb)`,borderRadius:3,transition:&quot;width .5s&quot;}}/&gt;&lt;/div&gt;);
+const GradeChip=({g})=&gt;{const c=gradeColor(g),pass=passGrade(g);return(&lt;span style={{...pill(c),fontSize:13,fontWeight:700,minWidth:34,justifyContent:&quot;center&quot;,opacity:!g?0.3:1}}&gt;{g||&quot;—&quot;}&lt;/span&gt;);};
+
+// ── PDF download ──
+const downloadPDF=(students,attendance,year,date,subject)=&gt;{
+  const pr=students.filter(s=&gt;attendance[s.r]===&quot;P&quot;).length,ab=students.filter(s=&gt;attendance[s.r]===&quot;A&quot;).length;
+  const rows=students.map((s,i)=&gt;{const st=attendance[s.r];const c=st===&quot;P&quot;?&quot;#065f46&quot;:st===&quot;A&quot;?&quot;#991b1b&quot;:&quot;#374151&quot;;const bg=st===&quot;P&quot;?&quot;#d1fae5&quot;:st===&quot;A&quot;?&quot;#fee2e2&quot;:&quot;#f9fafb&quot;;return`&lt;tr&gt;&lt;td&gt;${i+1}&lt;/td&gt;&lt;td style=&quot;font-family:monospace&quot;&gt;${s.r}&lt;/td&gt;&lt;td&gt;${s.n}&lt;/td&gt;&lt;td&gt;${s.dh===&quot;H&quot;?&quot;Hosteler&quot;:&quot;Day Scholar&quot;}&lt;/td&gt;&lt;td&gt;&lt;span style=&quot;background:${bg};color:${c};padding:2px 8px;border-radius:4px;font-weight:bold&quot;&gt;${st===&quot;P&quot;?&quot;PRESENT&quot;:st===&quot;A&quot;?&quot;ABSENT&quot;:&quot;—&quot;}&lt;/span&gt;&lt;/td&gt;&lt;/tr&gt;`;}).join(&quot;&quot;);
+  const html=`&lt;!DOCTYPE html&gt;&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;title&gt;Attendance&lt;/title&gt;&lt;style&gt;body{font-family:Arial;padding:28px;color:#111}h1{color:#0a1628;font-size:20px;margin-bottom:8px}.meta{font-size:13px;color:#555;margin-bottom:12px}.stats{display:flex;gap:16px;margin-bottom:18px}.stat{padding:7px 14px;border-radius:6px;font-weight:bold;font-size:13px}.p{background:#d1fae5;color:#065f46}.a{background:#fee2e2;color:#991b1b}.u{background:#f3f4f6;color:#374151}table{width:100%;border-collapse:collapse;font-size:13px}th{background:#0a1628;color:#fff;padding:9px 12px;text-align:left}td{padding:8px 12px;border-bottom:1px solid #e5e7eb}&lt;/style&gt;&lt;/head&gt;&lt;body&gt;&lt;h1&gt;📚 CSE Dept. Attendance — Tagore Institute&lt;/h1&gt;&lt;div class=&quot;meta&quot;&gt;Year: ${year===2?&quot;II&quot;:&quot;III&quot;} | Subject: ${subject} | Date: ${date}&lt;/div&gt;&lt;div class=&quot;stats&quot;&gt;&lt;div class=&quot;stat p&quot;&gt;✓ Present: ${pr}&lt;/div&gt;&lt;div class=&quot;stat a&quot;&gt;✗ Absent: ${ab}&lt;/div&gt;&lt;div class=&quot;stat u&quot;&gt;— Unmarked: ${students.length-pr-ab}&lt;/div&gt;&lt;/div&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;#&lt;/th&gt;&lt;th&gt;Reg. No.&lt;/th&gt;&lt;th&gt;Name&lt;/th&gt;&lt;th&gt;Type&lt;/th&gt;&lt;th&gt;Status&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;${rows}&lt;/tbody&gt;&lt;/table&gt;&lt;/body&gt;&lt;/html&gt;`;
+  const b=new Blob([html],{type:&quot;text/html;charset=utf-8&quot;});
+  const u=URL.createObjectURL(b),w=window.open(u,&quot;_blank&quot;);
+  if(!w){const a=document.createElement(&quot;a&quot;);a.href=u;a.download=`Att_${year}yr_${date}.html`;document.body.appendChild(a);a.click();document.body.removeChild(a);}
+  setTimeout(()=&gt;URL.revokeObjectURL(u),8000);
+};
+
+// ══════════════════════════════════════════════════════════════
+// LOGIN
+// ══════════════════════════════════════════════════════════════
+function Login({onLogin}){
+  const[uid,setUid]=useState(&quot;&quot;);const[pwd,setPwd]=useState(&quot;&quot;);const[err,setErr]=useState(&quot;&quot;);const[loading,setLoading]=useState(false);const[show,setShow]=useState(false);
+  const doLogin=useCallback(()=&gt;{setErr(&quot;&quot;);setLoading(true);setTimeout(()=&gt;{setLoading(false);const f=FACULTY.find(f=&gt;f.id===uid&amp;&amp;f.password===pwd);if(f){onLogin({...f,type:&quot;faculty&quot;});return;}const s=ALL_STUDENTS.find(s=&gt;s.r===uid&amp;&amp;uid.slice(-6)===pwd);if(s){onLogin({...s,type:&quot;student&quot;});return;}setErr(&quot;Invalid credentials.&quot;);},500);},[uid,pwd,onLogin]);
+  const isFac=/^\d{10}$/.test(uid),isStu=uid.startsWith(&quot;6230&quot;);
+  return(
+    &lt;div style={{minHeight:&quot;100vh&quot;,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;center&quot;,padding:20,background:`radial-gradient(ellipse at 25% 50%,#0d2040,${C.navy} 65%)`,fontFamily:&quot;'Sora',sans-serif&quot;,position:&quot;relative&quot;,overflow:&quot;hidden&quot;}}&gt;
+      &lt;div style={{position:&quot;absolute&quot;,width:700,height:700,borderRadius:&quot;50%&quot;,background:&quot;radial-gradient(circle,rgba(16,185,129,.04),transparent 70%)&quot;,top:-200,right:-200,pointerEvents:&quot;none&quot;}}/&gt;
+      &lt;div style={{...glass,maxWidth:430,width:&quot;100%&quot;,padding:38}}&gt;
+        &lt;div style={{textAlign:&quot;center&quot;,marginBottom:26}}&gt;
+          &lt;div style={{width:58,height:58,borderRadius:16,background:`linear-gradient(135deg,${C.acc},${C.accD})`,margin:&quot;0 auto 12px&quot;,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;center&quot;,fontSize:26,boxShadow:`0 8px 24px ${C.glow}`}}&gt;🎓&lt;/div&gt;
+          &lt;h1 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontSize:23,fontWeight:400,color:C.white,margin:&quot;0 0 4px&quot;}}&gt;CSE Dept. Portal&lt;/h1&gt;
+          &lt;p style={{color:C.muted,fontSize:12.5}}&gt;Tagore Institute · Attendance &amp; Result Management&lt;/p&gt;
+        &lt;/div&gt;
+        &lt;div style={{display:&quot;flex&quot;,gap:7,marginBottom:18,flexWrap:&quot;wrap&quot;}}&gt;
+          &lt;span style={pill(C.acc)}&gt;Faculty: Mobile → First 6 digits&lt;/span&gt;
+          &lt;span style={pill(&quot;#60a5fa&quot;)}&gt;Student: Reg.No → Last 6 digits&lt;/span&gt;
+        &lt;/div&gt;
+        &lt;div style={{display:&quot;flex&quot;,flexDirection:&quot;column&quot;,gap:12}}&gt;
+          &lt;div&gt;
+            &lt;label style={{fontSize:11,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.6,display:&quot;block&quot;,marginBottom:4}}&gt;User ID&lt;/label&gt;
+            &lt;input style={inp} placeholder=&quot;Mobile No. or Register No.&quot; value={uid} onChange={e=&gt;setUid(e.target.value)} autoComplete=&quot;off&quot;/&gt;
+            {(isFac||isStu)&amp;&amp;&lt;p style={{fontSize:11,color:isFac?C.acc:&quot;#60a5fa&quot;,marginTop:3}}&gt;{isFac?&quot;✓ Faculty ID&quot;:&quot;✓ Student Register No.&quot;}&lt;/p&gt;}
+          &lt;/div&gt;
+          &lt;div&gt;
+            &lt;label style={{fontSize:11,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.6,display:&quot;block&quot;,marginBottom:4}}&gt;Password&lt;/label&gt;
+            &lt;div style={{position:&quot;relative&quot;}}&gt;
+              &lt;input style={inp} type={show?&quot;text&quot;:&quot;password&quot;} placeholder=&quot;Password&quot; value={pwd} onChange={e=&gt;setPwd(e.target.value)} onKeyDown={e=&gt;e.key===&quot;Enter&quot;&amp;&amp;doLogin()}/&gt;
+              &lt;button onClick={()=&gt;setShow(v=&gt;!v)} style={{position:&quot;absolute&quot;,right:10,top:&quot;50%&quot;,transform:&quot;translateY(-50%)&quot;,background:&quot;none&quot;,border:&quot;none&quot;,color:C.muted,cursor:&quot;pointer&quot;,fontSize:16}}&gt;{show?&quot;🙈&quot;:&quot;👁️&quot;}&lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          {err&amp;&amp;&lt;div style={{background:&quot;rgba(239,68,68,.1)&quot;,border:&quot;1px solid rgba(239,68,68,.25)&quot;,borderRadius:8,padding:&quot;8px 12px&quot;,color:C.danger,fontSize:13}}&gt;{err}&lt;/div&gt;}
+          &lt;button style={{...btnP,width:&quot;100%&quot;,padding:&quot;13px 0&quot;,fontSize:15}} onClick={doLogin} disabled={loading}&gt;{loading?&quot;Authenticating…&quot;:&quot;Sign In →&quot;}&lt;/button&gt;
+        &lt;/div&gt;
+        &lt;div style={{marginTop:18,padding:13,background:&quot;rgba(0,0,0,.2)&quot;,borderRadius:9,border:`1px solid ${C.border}`}}&gt;
+          &lt;p style={{fontSize:11.5,color:C.muted,lineHeight:1.7,margin:0}}&gt;
+            &lt;strong style={{color:&quot;#60a5fa&quot;}}&gt;Faculty:&lt;/strong&gt; 9994001234 / 999400&lt;br/&gt;
+            &lt;strong style={{color:C.acc}}&gt;Student II Yr:&lt;/strong&gt; 623024104022 / 104022 (LAVANYA S)&lt;br/&gt;
+            &lt;strong style={{color:C.acc}}&gt;Student III Yr:&lt;/strong&gt; 623023104035 / 104035 (PRABAVATHI V)
+          &lt;/p&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+// FACULTY DASHBOARD
+// ══════════════════════════════════════════════════════════════
+function FacultyDashboard({user,onLogout}){
+  const[tab,setTab]=useState(&quot;attendance&quot;);
+  const[year,setYear]=useState(2);const[subject,setSubject]=useState(&quot;All Subjects&quot;);const[date,setDate]=useState(new Date().toISOString().slice(0,10));
+  const[attendance,setAttendance]=useState({});const[saved,setSaved]=useState(false);
+  const[searchQ,setSearchQ]=useState(&quot;&quot;);const[searchRes,setSearchRes]=useState(null);const[searched,setSearched]=useState(false);
+  const[history,setHistory]=useState([]);const[histLoading,setHistLoading]=useState(false);const[histYear,setHistYear]=useState(2);
+
+  const yrStudents=ALL_STUDENTS.filter(s=&gt;s.yr===year);
+  const subs2=[&quot;All Subjects&quot;,...SEM3_SUBJECTS.map(s=&gt;s.name)];
+  const subs3=[&quot;All Subjects&quot;,...SEM5_SUBJECTS.map(s=&gt;s.name)];
+  const subList=year===2?subs2:subs3;
+  const present=Object.values(attendance).filter(v=&gt;v===&quot;P&quot;).length;
+  const absent=Object.values(attendance).filter(v=&gt;v===&quot;A&quot;).length;
+
+  const toggle=(r,v)=&gt;setAttendance(p=&gt;({...p,[r]:p[r]===v?undefined:v}));
+  const markAll=v=&gt;{const a={};yrStudents.forEach(s=&gt;{a[s.r]=v;});setAttendance(a);};
+
+  const saveAtt=async()=&gt;{const key=`att_${year}_${date}_${subject.replace(/\s+/g,&quot;_&quot;)}`;await STORE.set(key,{year,date,subject,attendance,present,absent,total:yrStudents.length,savedAt:new Date().toISOString()});setSaved(true);setTimeout(()=&gt;setSaved(false),3000);};
+
+  const loadHistory=async(yr)=&gt;{setHistLoading(true);const keys=await STORE.list(`att_${yr}_`);const recs=[];for(const k of keys.slice(0,40)){const v=await STORE.get(k);if(v)recs.push(v);}recs.sort((a,b)=&gt;new Date(b.date)-new Date(a.date));setHistory(recs);setHistLoading(false);};
+  useEffect(()=&gt;{if(tab===&quot;history&quot;)loadHistory(histYear);},[tab,histYear]);
+
+  const loadSavedAtt=async()=&gt;{const key=`att_${year}_${date}_${subject.replace(/\s+/g,&quot;_&quot;)}`;const d=await STORE.get(key);if(d?.attendance)setAttendance(d.attendance);};
+  useEffect(()=&gt;{if(tab===&quot;attendance&quot;)loadSavedAtt();},[date,year,subject]);
+
+  // ── Leaderboard ranked by official GPA ──
+  const leaderboard2=useMemo(()=&gt;[...YEAR2].sort((a,b)=&gt;b.gpa-a.gpa),[]);
+  const leaderboard3=useMemo(()=&gt;[...YEAR3].sort((a,b)=&gt;b.gpa-a.gpa),[]);
+
+  const TABS=[[&quot;attendance&quot;,&quot;📋 Attendance&quot;],[&quot;history&quot;,&quot;🕐 History&quot;],[&quot;results&quot;,&quot;📊 Results&quot;],[&quot;leaderboard&quot;,&quot;🏆 Leaderboard&quot;],[&quot;lookup&quot;,&quot;🔍 Lookup&quot;],[&quot;cgpa&quot;,&quot;🎓 CGPA Calc&quot;]];
+
+  return(
+    &lt;div style={{minHeight:&quot;100vh&quot;,background:`linear-gradient(160deg,${C.navy},${C.navy2})`,fontFamily:&quot;'Sora',sans-serif&quot;}}&gt;
+      {/* Topbar */}
+      &lt;div style={{background:&quot;rgba(10,22,40,.96)&quot;,backdropFilter:&quot;blur(12px)&quot;,borderBottom:`1px solid ${C.border}`,position:&quot;sticky&quot;,top:0,zIndex:100}}&gt;
+        &lt;div style={{maxWidth:1300,margin:&quot;0 auto&quot;,padding:&quot;0 22px&quot;}}&gt;
+          &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;space-between&quot;,height:52}}&gt;
+            &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:10}}&gt;
+              &lt;span style={{fontSize:22}}&gt;🎓&lt;/span&gt;
+              &lt;div&gt;&lt;div style={{fontSize:14,fontWeight:700,color:C.white}}&gt;CSE Portal — Tagore Institute&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted}}&gt;Faculty Dashboard · Official Results Loaded&lt;/div&gt;&lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:12}}&gt;
+              &lt;div style={{textAlign:&quot;right&quot;}}&gt;&lt;div style={{fontSize:13,fontWeight:600,color:C.white}}&gt;{user.name}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.acc}}&gt;{user.role}&lt;/div&gt;&lt;/div&gt;
+              &lt;button style={btnD} onClick={onLogout}&gt;Logout&lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+          &lt;div style={{display:&quot;flex&quot;,gap:3,paddingBottom:8,flexWrap:&quot;wrap&quot;}}&gt;
+            {TABS.map(([k,l])=&gt;(&lt;button key={k} onClick={()=&gt;setTab(k)} style={{background:tab===k?&quot;rgba(16,185,129,.15)&quot;:&quot;transparent&quot;,color:tab===k?C.acc:C.muted,border:`1px solid ${tab===k?C.border:&quot;transparent&quot;}`,borderRadius:8,padding:&quot;5px 13px&quot;,fontFamily:&quot;inherit&quot;,fontSize:12.5,fontWeight:tab===k?600:400,cursor:&quot;pointer&quot;}}&gt;{l}&lt;/button&gt;))}
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+
+      &lt;div style={{maxWidth:1300,margin:&quot;0 auto&quot;,padding:&quot;20px 22px&quot;}}&gt;
+
+        {/* ATTENDANCE */}
+        {tab===&quot;attendance&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:16,marginBottom:16,display:&quot;flex&quot;,gap:10,alignItems:&quot;flex-end&quot;,flexWrap:&quot;wrap&quot;}}&gt;
+              &lt;div&gt;&lt;label style={{fontSize:11,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5,display:&quot;block&quot;,marginBottom:4}}&gt;Year&lt;/label&gt;
+                &lt;select style={{...inp,width:150}} value={year} onChange={e=&gt;{setYear(+e.target.value);setAttendance({});}}&gt;&lt;option value={2}&gt;II Year (Sem 3)&lt;/option&gt;&lt;option value={3}&gt;III Year (Sem 5)&lt;/option&gt;&lt;/select&gt;&lt;/div&gt;
+              &lt;div&gt;&lt;label style={{fontSize:11,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5,display:&quot;block&quot;,marginBottom:4}}&gt;Subject&lt;/label&gt;
+                &lt;select style={{...inp,width:210}} value={subject} onChange={e=&gt;setSubject(e.target.value)}&gt;{subList.map(s=&gt;&lt;option key={s}&gt;{s}&lt;/option&gt;)}&lt;/select&gt;&lt;/div&gt;
+              &lt;div&gt;&lt;label style={{fontSize:11,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5,display:&quot;block&quot;,marginBottom:4}}&gt;Date&lt;/label&gt;
+                &lt;input type=&quot;date&quot; style={{...inp,width:155}} value={date} onChange={e=&gt;setDate(e.target.value)}/&gt;&lt;/div&gt;
+              &lt;div style={{marginLeft:&quot;auto&quot;,display:&quot;flex&quot;,gap:8,flexWrap:&quot;wrap&quot;,alignItems:&quot;center&quot;}}&gt;
+                &lt;span style={pill(C.acc)}&gt;{present}P&lt;/span&gt;&lt;span style={pill(C.danger)}&gt;{absent}A&lt;/span&gt;&lt;span style={pill(C.muted,&quot;rgba(100,116,139,.12)&quot;)}&gt;{yrStudents.length-present-absent}—&lt;/span&gt;
+                &lt;button style={btnS} onClick={()=&gt;markAll(&quot;P&quot;)}&gt;All Present&lt;/button&gt;
+                &lt;button style={btnS} onClick={()=&gt;setAttendance({})}&gt;Clear&lt;/button&gt;
+                &lt;button style={btnP} onClick={saveAtt}&gt;{saved?&quot;✓ Saved!&quot;:&quot;💾 Save&quot;}&lt;/button&gt;
+                &lt;button style={btnS} onClick={()=&gt;downloadPDF(yrStudents,attendance,year,date,subject)}&gt;⬇ PDF&lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div style={{...glass,overflow:&quot;hidden&quot;}}&gt;
+              &lt;div style={{overflowY:&quot;auto&quot;,maxHeight:&quot;calc(100vh - 290px)&quot;}}&gt;
+                &lt;table style={{width:&quot;100%&quot;,borderCollapse:&quot;collapse&quot;,fontSize:13}}&gt;
+                  &lt;thead&gt;&lt;tr style={{background:&quot;rgba(16,185,129,.06)&quot;,position:&quot;sticky&quot;,top:0}}&gt;
+                    {[&quot;#&quot;,&quot;Reg. No.&quot;,&quot;Student Name&quot;,&quot;GPA&quot;,&quot;Att.%&quot;,&quot;Type&quot;,&quot;Status&quot;].map(h=&gt;(&lt;th key={h} style={{padding:&quot;9px 12px&quot;,textAlign:&quot;left&quot;,color:C.acc,fontWeight:600,fontSize:11,letterSpacing:.5,textTransform:&quot;uppercase&quot;,borderBottom:`1px solid ${C.border}`,whiteSpace:&quot;nowrap&quot;}}&gt;{h}&lt;/th&gt;))}
+                  &lt;/tr&gt;&lt;/thead&gt;
+                  &lt;tbody&gt;
+                    {yrStudents.map((s,i)=&gt;{const st=attendance[s.r];return(
+                      &lt;tr key={s.r} style={{background:st===&quot;P&quot;?&quot;rgba(16,185,129,.04)&quot;:st===&quot;A&quot;?&quot;rgba(239,68,68,.04)&quot;:&quot;&quot;,borderBottom:&quot;1px solid rgba(255,255,255,.03)&quot;}}&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;,color:C.muted}}&gt;{i+1}&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;,fontFamily:&quot;monospace&quot;,color:&quot;#60a5fa&quot;,fontSize:11.5}}&gt;{s.r}&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;}}&gt;&lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:8}}&gt;&lt;Avatar name={s.n} size={26}/&gt;&lt;span style={{fontWeight:500,color:C.white}}&gt;{s.n}&lt;/span&gt;&lt;/div&gt;&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;}}&gt;&lt;span style={{color:s.gpa&gt;=8?C.acc:s.gpa&gt;=7?C.gold:C.danger,fontWeight:700}}&gt;{s.gpa||&quot;—&quot;}&lt;/span&gt;&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;}}&gt;&lt;span style={{color:attColor(s.att),fontWeight:600}}&gt;{s.att}%&lt;/span&gt;&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;}}&gt;&lt;span style={pill(s.dh===&quot;H&quot;?&quot;#a78bfa&quot;:&quot;#60a5fa&quot;)}&gt;{s.dh===&quot;H&quot;?&quot;Hosteler&quot;:&quot;Day Scholar&quot;}&lt;/span&gt;&lt;/td&gt;
+                        &lt;td style={{padding:&quot;9px 12px&quot;}}&gt;
+                          &lt;div style={{display:&quot;flex&quot;,gap:7}}&gt;
+                            {[[&quot;P&quot;,&quot;✓&quot;,C.acc],[&quot;A&quot;,&quot;✗&quot;,C.danger]].map(([v,icon,c])=&gt;(&lt;button key={v} onClick={()=&gt;toggle(s.r,v)} style={{width:32,height:32,borderRadius:7,border:`1.5px solid ${st===v?c:C.border}`,background:st===v?`${c}22`:&quot;transparent&quot;,color:st===v?c:C.muted,cursor:&quot;pointer&quot;,fontSize:14,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;center&quot;}}&gt;{icon}&lt;/button&gt;))}
+                          &lt;/div&gt;
+                        &lt;/td&gt;
+                      &lt;/tr&gt;);
+                    })}
+                  &lt;/tbody&gt;
+                &lt;/table&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* HISTORY */}
+        {tab===&quot;history&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+              &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 12px&quot;}}&gt;🕐 Attendance History&lt;/h2&gt;
+              &lt;div style={{display:&quot;flex&quot;,gap:10}}&gt;
+                &lt;select style={{...inp,width:150}} value={histYear} onChange={e=&gt;{setHistYear(+e.target.value);loadHistory(+e.target.value);}}&gt;&lt;option value={2}&gt;II Year&lt;/option&gt;&lt;option value={3}&gt;III Year&lt;/option&gt;&lt;/select&gt;
+                &lt;button style={btnS} onClick={()=&gt;loadHistory(histYear)}&gt;🔄 Refresh&lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            {histLoading&amp;&amp;&lt;div style={{...glass,padding:30,textAlign:&quot;center&quot;,color:C.muted}}&gt;Loading…&lt;/div&gt;}
+            {!histLoading&amp;&amp;history.length===0&amp;&amp;&lt;div style={{...glass,padding:40,textAlign:&quot;center&quot;}}&gt;&lt;div style={{fontSize:40,marginBottom:10}}&gt;📭&lt;/div&gt;&lt;div style={{color:C.muted}}&gt;No records yet. Save attendance first.&lt;/div&gt;&lt;/div&gt;}
+            {!histLoading&amp;&amp;history.map((rec,idx)=&gt;(
+              &lt;div key={idx} style={{...glass,padding:18,marginBottom:10}}&gt;
+                &lt;div style={{display:&quot;flex&quot;,justifyContent:&quot;space-between&quot;,alignItems:&quot;center&quot;,flexWrap:&quot;wrap&quot;,gap:8}}&gt;
+                  &lt;div&gt;&lt;div style={{fontSize:15,fontWeight:700,color:C.white}}&gt;{rec.date}&lt;/div&gt;&lt;div style={{fontSize:12,color:C.muted}}&gt;{rec.subject} · {rec.year===2?&quot;II&quot;:&quot;III&quot;} Year&lt;/div&gt;&lt;/div&gt;
+                  &lt;div style={{display:&quot;flex&quot;,gap:8}}&gt;
+                    &lt;span style={pill(C.acc)}&gt;{rec.present}P&lt;/span&gt;&lt;span style={pill(C.danger)}&gt;{rec.absent}A&lt;/span&gt;&lt;span style={pill(C.muted,&quot;rgba(100,116,139,.12)&quot;)}&gt;{rec.total}Total&lt;/span&gt;
+                    &lt;button style={{...btnS,fontSize:11,padding:&quot;4px 10px&quot;}} onClick={()=&gt;downloadPDF(ALL_STUDENTS.filter(s=&gt;s.yr===rec.year),rec.attendance||{},rec.year,rec.date,rec.subject)}&gt;⬇ PDF&lt;/button&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+            ))}
+          &lt;/div&gt;
+        )}
+
+        {/* OFFICIAL RESULTS */}
+        {tab===&quot;results&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+              &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 4px&quot;}}&gt;📊 Official Result Analysis&lt;/h2&gt;
+              &lt;p style={{color:C.muted,fontSize:12.5,margin:0}}&gt;Anna University Nov/Dec 2025 — Tagore Institute CSE Dept. (Parsed from uploaded PDF)&lt;/p&gt;
+            &lt;/div&gt;
+            &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;1fr 1fr&quot;,gap:16}}&gt;
+              {[{yr:2,label:&quot;II Year&quot;,students:YEAR2,sem:3,subjects:SEM3_SUBJECTS},{yr:3,label:&quot;III Year&quot;,students:YEAR3,sem:5,subjects:SEM5_SUBJECTS}].map(({yr,label,students,sem,subjects})=&gt;{
+                const passed=students.filter(s=&gt;s.failedSubjects===0&amp;&amp;s.gpa&gt;0);
+                const failed=students.filter(s=&gt;s.failedSubjects&gt;0);
+                const noData=students.filter(s=&gt;s.gpa===0);
+                const avgGPA=(students.filter(s=&gt;s.gpa&gt;0).reduce((a,s)=&gt;a+s.gpa,0)/Math.max(1,students.filter(s=&gt;s.gpa&gt;0).length)).toFixed(2);
+                const subjectPassPct=subjects.map((sub,si)=&gt;{
+                  const appeared=students.filter(s=&gt;s.grades[si]&amp;&amp;s.grades[si]!==&quot;&quot;);
+                  const passed=appeared.filter(s=&gt;passGrade(s.grades[si]));
+                  return{...sub,pct:appeared.length&gt;0?Math.round(passed.length/appeared.length*100):0,passCount:passed.length,total:appeared.length};
+                });
+                return(
+                  &lt;div key={yr} style={{...glass,padding:20}}&gt;
+                    &lt;h3 style={{fontSize:16,fontWeight:700,color:C.white,marginBottom:14}}&gt;{label} — Semester {sem}&lt;/h3&gt;
+                    &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;1fr 1fr 1fr&quot;,gap:8,marginBottom:16}}&gt;
+                      {[[&quot;All Clear&quot;,passed.length,C.acc],[&quot;Has Arrears&quot;,failed.length,C.danger],[&quot;Avg GPA&quot;,avgGPA,C.gold]].map(([l,v,c])=&gt;(
+                        &lt;div key={l} style={{background:&quot;rgba(0,0,0,.2)&quot;,borderRadius:8,padding:10,textAlign:&quot;center&quot;}}&gt;
+                          &lt;div style={{fontSize:22,fontWeight:700,color:c}}&gt;{v}&lt;/div&gt;
+                          &lt;div style={{fontSize:10,color:C.muted}}&gt;{l}&lt;/div&gt;
+                        &lt;/div&gt;
+                      ))}
+                    &lt;/div&gt;
+                    &lt;h4 style={{fontSize:12,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5,marginBottom:10}}&gt;Subject Pass %&lt;/h4&gt;
+                    {subjectPassPct.map(sub=&gt;(
+                      &lt;div key={sub.code} style={{marginBottom:8}}&gt;
+                        &lt;div style={{display:&quot;flex&quot;,justifyContent:&quot;space-between&quot;,marginBottom:3}}&gt;
+                          &lt;span style={{fontSize:12,color:C.white}}&gt;{sub.name}&lt;/span&gt;
+                          &lt;span style={{fontSize:12,fontWeight:700,color:sub.pct&gt;=75?C.acc:sub.pct&gt;=50?C.gold:C.danger}}&gt;{sub.pct}%&lt;/span&gt;
+                        &lt;/div&gt;
+                        &lt;Bar val={sub.pct} color={sub.pct&gt;=75?C.acc:sub.pct&gt;=50?C.gold:C.danger}/&gt;
+                      &lt;/div&gt;
+                    ))}
+                  &lt;/div&gt;
+                );
+              })}
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* LEADERBOARD */}
+        {tab===&quot;leaderboard&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+              &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 4px&quot;}}&gt;🏆 Official GPA Leaderboard&lt;/h2&gt;
+              &lt;p style={{color:C.muted,fontSize:12.5,margin:0}}&gt;Ranked by Semester GPA from official Anna University Nov/Dec 2025 results&lt;/p&gt;
+            &lt;/div&gt;
+            &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;1fr 1fr&quot;,gap:16}}&gt;
+              {[{ldr:leaderboard2,label:&quot;II Year (Sem 3)&quot;,totalCr:SEM3_TOTAL_CR},{ldr:leaderboard3,label:&quot;III Year (Sem 5)&quot;,totalCr:SEM5_TOTAL_CR}].map(({ldr,label,totalCr})=&gt;(
+                &lt;div key={label} style={{...glass,overflow:&quot;hidden&quot;}}&gt;
+                  &lt;div style={{padding:&quot;14px 18px&quot;,borderBottom:`1px solid ${C.border}`}}&gt;
+                    &lt;h3 style={{fontSize:14,fontWeight:700,color:C.white}}&gt;{label} — {ldr.filter(s=&gt;s.gpa&gt;0).length} students ranked&lt;/h3&gt;
+                    &lt;p style={{fontSize:11,color:C.muted,margin:0}}&gt;Total Credits: {totalCr}&lt;/p&gt;
+                  &lt;/div&gt;
+                  &lt;div style={{overflowY:&quot;auto&quot;,maxHeight:500}}&gt;
+                    &lt;table style={{width:&quot;100%&quot;,borderCollapse:&quot;collapse&quot;,fontSize:12.5}}&gt;
+                      &lt;thead&gt;&lt;tr style={{background:&quot;rgba(16,185,129,.06)&quot;}}&gt;{[&quot;Rank&quot;,&quot;Name&quot;,&quot;GPA&quot;,&quot;Failures&quot;,&quot;Attendance&quot;].map(h=&gt;(&lt;th key={h} style={{padding:&quot;9px 13px&quot;,textAlign:&quot;left&quot;,color:C.acc,fontWeight:600,fontSize:11,letterSpacing:.5,borderBottom:`1px solid ${C.border}`}}&gt;{h}&lt;/th&gt;))}&lt;/tr&gt;&lt;/thead&gt;
+                      &lt;tbody&gt;
+                        {ldr.map((s,i)=&gt;(
+                          &lt;tr key={s.r} style={{borderBottom:&quot;1px solid rgba(255,255,255,.03)&quot;}}&gt;
+                            &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;{i&lt;3?[&quot;🥇&quot;,&quot;🥈&quot;,&quot;🥉&quot;][i]:&lt;span style={{color:C.muted}}&gt;#{i+1}&lt;/span&gt;}&lt;/td&gt;
+                            &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:8}}&gt;&lt;Avatar name={s.n} size={24}/&gt;&lt;div&gt;&lt;div style={{fontSize:12.5,fontWeight:500,color:C.white}}&gt;{s.n}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted}}&gt;{s.r}&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&lt;/td&gt;
+                            &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;span style={{color:s.gpa&gt;=8?C.acc:s.gpa&gt;=7?C.gold:C.danger,fontWeight:700,fontSize:14}}&gt;{s.gpa&gt;0?s.gpa:&quot;—&quot;}&lt;/span&gt;&lt;/td&gt;
+                            &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;{s.failedSubjects&gt;0?&lt;span style={pill(C.danger)}&gt;{s.failedSubjects} arrear{s.failedSubjects&gt;1?&quot;s&quot;:&quot;&quot;}&lt;/span&gt;:&lt;span style={pill(C.acc)}&gt;Clear&lt;/span&gt;}&lt;/td&gt;
+                            &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;span style={{color:attColor(s.att)}}&gt;{s.att}%&lt;/span&gt;&lt;/td&gt;
+                          &lt;/tr&gt;
+                        ))}
+                      &lt;/tbody&gt;
+                    &lt;/table&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;
+              ))}
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* LOOKUP */}
+        {tab===&quot;lookup&quot;&amp;&amp;(
+          &lt;div style={{maxWidth:860}}&gt;
+            &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+              &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 14px&quot;}}&gt;🔍 Student Result Lookup&lt;/h2&gt;
+              &lt;div style={{display:&quot;flex&quot;,gap:10}}&gt;
+                &lt;input style={{...inp,maxWidth:380}} placeholder=&quot;Enter Register Number or Student Name&quot; value={searchQ} onChange={e=&gt;setSearchQ(e.target.value)} onKeyDown={e=&gt;e.key===&quot;Enter&quot;&amp;&amp;(setSearched(true),setSearchRes(ALL_STUDENTS.find(s=&gt;s.r===searchQ.trim()||s.n.toLowerCase()===searchQ.trim().toLowerCase())||null))}/&gt;
+                &lt;button style={btnP} onClick={()=&gt;{setSearched(true);setSearchRes(ALL_STUDENTS.find(s=&gt;s.r===searchQ.trim()||s.n.toLowerCase()===searchQ.trim().toLowerCase())||null);}}&gt;Search&lt;/button&gt;
+                {searched&amp;&amp;&lt;button style={btnS} onClick={()=&gt;{setSearchRes(null);setSearched(false);setSearchQ(&quot;&quot;);}}&gt;Clear&lt;/button&gt;}
+              &lt;/div&gt;
+            &lt;/div&gt;
+            {searched&amp;&amp;!searchRes&amp;&amp;&lt;div style={{...glass,padding:36,textAlign:&quot;center&quot;}}&gt;&lt;div style={{fontSize:44,marginBottom:10}}&gt;🔍&lt;/div&gt;&lt;div style={{color:C.muted}}&gt;No student found for &quot;{searchQ}&quot;&lt;/div&gt;&lt;/div&gt;}
+            {searchRes&amp;&amp;(()=&gt;{const s=searchRes;const totalCr=s.subjects.reduce((a,r)=&gt;a+r.credits,0);const ws=s.grades.reduce((a,g,i)=&gt;a+(gradeToPoint(g)*(s.subjects[i]?.credits||0)),0);return(
+              &lt;div style={{...glass,padding:24}}&gt;
+                &lt;div style={{display:&quot;flex&quot;,gap:16,alignItems:&quot;flex-start&quot;,flexWrap:&quot;wrap&quot;,marginBottom:20}}&gt;
+                  &lt;Avatar name={s.n} size={58}/&gt;
+                  &lt;div style={{flex:1}}&gt;
+                    &lt;h3 style={{fontSize:20,fontWeight:700,color:C.white,margin:&quot;0 0 7px&quot;}}&gt;{s.n}&lt;/h3&gt;
+                    &lt;div style={{display:&quot;flex&quot;,gap:7,flexWrap:&quot;wrap&quot;}}&gt;
+                      {[[s.r,&quot;#60a5fa&quot;],[`${s.yr===2?&quot;II&quot;:&quot;III&quot;} Year CSE`,C.acc],[`Sem ${s.sem}`,C.gold],[s.dh===&quot;H&quot;?&quot;Hosteler&quot;:&quot;Day Scholar&quot;,&quot;#a78bfa&quot;]].map(([l,c])=&gt;(&lt;span key={l} style={pill(c)}&gt;{l}&lt;/span&gt;))}
+                      {s.bg&amp;&amp;&lt;span style={pill(C.danger)}&gt;{s.bg}&lt;/span&gt;}
+                    &lt;/div&gt;
+                  &lt;/div&gt;
+                  &lt;div style={{display:&quot;flex&quot;,gap:12}}&gt;
+                    {[[&quot;Official GPA&quot;,s.gpa&gt;0?s.gpa:&quot;N/A&quot;,C.acc],[&quot;Att.&quot;,`${s.att}%`,attColor(s.att)],[&quot;Arrears&quot;,s.failedSubjects,s.failedSubjects&gt;0?C.danger:C.acc]].map(([l,v,c])=&gt;(
+                      &lt;div key={l} style={{textAlign:&quot;center&quot;,background:&quot;rgba(0,0,0,.2)&quot;,borderRadius:10,padding:&quot;11px 15px&quot;}}&gt;
+                        &lt;div style={{fontSize:24,fontWeight:700,color:c}}&gt;{v}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted}}&gt;{l}&lt;/div&gt;
+                      &lt;/div&gt;
+                    ))}
+                  &lt;/div&gt;
+                &lt;/div&gt;
+                {[[`📧 Email`,s.e],[`📱 Mobile`,s.m],[`👤 Father`,s.f||&quot;—&quot;],[`🏷 Community`,s.com]].length&amp;&amp;(
+                  &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;repeat(auto-fill,minmax(190px,1fr))&quot;,gap:8,marginBottom:18}}&gt;
+                    {[[&quot;📧&quot;,s.e],[&quot;📱&quot;,s.m],[&quot;👤&quot;,s.f||&quot;—&quot;],[&quot;🏷&quot;,s.com]].map(([i,v])=&gt;(&lt;div key={i} style={{background:&quot;rgba(0,0,0,.2)&quot;,borderRadius:8,padding:10}}&gt;&lt;div style={{fontSize:10,color:C.muted,marginBottom:2}}&gt;{i}&lt;/div&gt;&lt;div style={{fontSize:12.5,color:C.white,wordBreak:&quot;break-all&quot;}}&gt;{v}&lt;/div&gt;&lt;/div&gt;))}
+                  &lt;/div&gt;
+                )}
+                &lt;h4 style={{fontSize:12,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5,marginBottom:12}}&gt;Semester {s.sem} Official Results&lt;/h4&gt;
+                &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;repeat(auto-fill,minmax(260px,1fr))&quot;,gap:8,marginBottom:16}}&gt;
+                  {s.subjects.map((sub,si)=&gt;{const g=s.grades[si]||&quot;&quot;;const pass=passGrade(g);return(
+                    &lt;div key={sub.code} style={{background:g&amp;&amp;!pass?&quot;rgba(239,68,68,.08)&quot;:g&amp;&amp;pass?&quot;rgba(16,185,129,.04)&quot;:&quot;rgba(0,0,0,.15)&quot;,borderRadius:9,padding:&quot;11px 14px&quot;,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;space-between&quot;,border:`1px solid ${g&amp;&amp;!pass?&quot;rgba(239,68,68,.2)&quot;:C.border}`}}&gt;
+                      &lt;div&gt;&lt;div style={{fontSize:12.5,color:C.white,fontWeight:500}}&gt;{sub.name}&lt;/div&gt;&lt;div style={{fontSize:11,color:C.muted,marginTop:2}}&gt;{sub.code} · {sub.credits} Cr · {gradeToPoint(g)} GP&lt;/div&gt;&lt;/div&gt;
+                      &lt;GradeChip g={g}/&gt;
+                    &lt;/div&gt;
+                  );})}
+                &lt;/div&gt;
+                {s.gpa&gt;0&amp;&amp;&lt;div style={{background:&quot;rgba(16,185,129,.06)&quot;,border:`1px solid ${C.border}`,borderRadius:9,padding:14}}&gt;
+                  &lt;div style={{fontSize:12,color:C.muted,marginBottom:5}}&gt;📐 GPA = Σ(Grade Points × Credits) / Σ Credits&lt;/div&gt;
+                  &lt;div style={{fontSize:12.5,color:C.acc,fontFamily:&quot;monospace&quot;}}&gt;
+                    = ({s.grades.map((g,i)=&gt;`${gradeToPoint(g||&quot;&quot;)}×${s.subjects[i]?.credits||0}`).join(&quot;+&quot;)}) / {totalCr} = {ws}/{totalCr} = &lt;strong&gt;{s.gpa}&lt;/strong&gt;
+                  &lt;/div&gt;
+                &lt;/div&gt;}
+              &lt;/div&gt;
+            );})()}
+          &lt;/div&gt;
+        )}
+
+        {/* CGPA CALCULATOR */}
+        {tab===&quot;cgpa&quot;&amp;&amp;&lt;CGPACalculator/&gt;}
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+// CGPA CALCULATOR COMPONENT
+// ══════════════════════════════════════════════════════════════
+const SEMESTER_SUBJECTS = {
+  1: [{name:&quot;Programming in C&quot;,credits:4},{name:&quot;Engineering Mathematics I&quot;,credits:4},{name:&quot;Engineering Physics&quot;,credits:4},{name:&quot;Engineering Chemistry&quot;,credits:4},{name:&quot;Technical English&quot;,credits:4},{name:&quot;Physics Lab&quot;,credits:2},{name:&quot;Chemistry Lab&quot;,credits:2}],
+  2: [{name:&quot;Programming in C++&quot;,credits:4},{name:&quot;Engineering Mathematics II&quot;,credits:4},{name:&quot;Digital Principles&quot;,credits:4},{name:&quot;Professional English&quot;,credits:3},{name:&quot;Data Structures&quot;,credits:4},{name:&quot;DS Lab&quot;,credits:2},{name:&quot;C++ Lab&quot;,credits:2}],
+  3: SEM3_SUBJECTS,
+  4: [{name:&quot;Operating Systems&quot;,credits:4},{name:&quot;Computer Architecture&quot;,credits:4},{name:&quot;Computer Networks&quot;,credits:4},{name:&quot;Database Systems&quot;,credits:4},{name:&quot;Software Engineering&quot;,credits:4},{name:&quot;OS Lab&quot;,credits:2},{name:&quot;Networks Lab&quot;,credits:2}],
+  5: SEM5_SUBJECTS,
+  6: [{name:&quot;Compiler Design&quot;,credits:4},{name:&quot;Distributed Systems&quot;,credits:4},{name:&quot;Web Technologies&quot;,credits:4},{name:&quot;Cloud Computing&quot;,credits:4},{name:&quot;Elective I&quot;,credits:3},{name:&quot;Project Phase I&quot;,credits:2},{name:&quot;Mini Project&quot;,credits:2}],
+  7: [{name:&quot;Cryptography &amp; Network Security&quot;,credits:4},{name:&quot;Internet of Things&quot;,credits:4},{name:&quot;Elective II&quot;,credits:4},{name:&quot;Elective III&quot;,credits:4},{name:&quot;Project Phase II&quot;,credits:6}],
+  8: [{name:&quot;Project Work&quot;,credits:6},{name:&quot;Elective IV&quot;,credits:4}],
+};
+
+function CGPACalculator(){
+  const[activeSem,setActiveSem]=useState(3);
+  const[semData,setSemData]=useState({});
+  const GRADES_LIST=[&quot;O&quot;,&quot;A+&quot;,&quot;A&quot;,&quot;B+&quot;,&quot;B&quot;,&quot;C&quot;,&quot;U&quot;,&quot;—&quot;];
+
+  const setGrade=(sem,idx,g)=&gt;setSemData(p=&gt;{const copy={...p};if(!copy[sem])copy[sem]={};copy[sem][idx]=g===&quot;—&quot;?&quot;&quot;:g;return copy;});
+
+  const calcSemGPA=(sem)=&gt;{
+    const subs=SEMESTER_SUBJECTS[sem]||[];const grades=semData[sem]||{};
+    const tc=subs.reduce((a,s)=&gt;a+s.credits,0);
+    const ws=subs.reduce((a,s,i)=&gt;a+gradeToPoint(grades[i]||&quot;&quot;)*s.credits,0);
+    return tc&gt;0?parseFloat((ws/tc).toFixed(2)):0;
+  };
+  const calcCGPA=()=&gt;{
+    let tc=0,ws=0;
+    Object.keys(SEMESTER_SUBJECTS).forEach(sem=&gt;{
+      const subs=SEMESTER_SUBJECTS[sem];const grades=semData[+sem]||{};
+      const hasData=Object.values(grades).some(g=&gt;g!==&quot;&quot;);
+      if(!hasData)return;
+      subs.forEach((s,i)=&gt;{const g=grades[i]||&quot;&quot;;tc+=s.credits;ws+=gradeToPoint(g)*s.credits;});
+    });
+    return tc&gt;0?parseFloat((ws/tc).toFixed(2)):0;
+  };
+  const cgpa=calcCGPA();
+  const semGPAs=Object.keys(SEMESTER_SUBJECTS).map(sem=&gt;({sem:+sem,gpa:calcSemGPA(+sem),hasData:Object.values(semData[+sem]||{}).some(g=&gt;g)}));
+
+  return(
+    &lt;div&gt;
+      &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+        &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 4px&quot;}}&gt;🎓 CGPA Calculator&lt;/h2&gt;
+        &lt;p style={{color:C.muted,fontSize:12.5,margin:0}}&gt;Enter grades for each semester. CGPA auto-calculates using Anna University weighted average formula.&lt;/p&gt;
+      &lt;/div&gt;
+      {/* CGPA Summary */}
+      &lt;div style={{...glass,padding:20,marginBottom:16,display:&quot;flex&quot;,gap:16,flexWrap:&quot;wrap&quot;,alignItems:&quot;center&quot;}}&gt;
+        &lt;div style={{textAlign:&quot;center&quot;,background:&quot;rgba(16,185,129,.1)&quot;,borderRadius:12,padding:&quot;16px 24px&quot;}}&gt;
+          &lt;div style={{fontSize:42,fontWeight:700,color:C.acc}}&gt;{cgpa&gt;0?cgpa:&quot;—&quot;}&lt;/div&gt;
+          &lt;div style={{fontSize:13,color:C.muted}}&gt;Cumulative GPA&lt;/div&gt;
+        &lt;/div&gt;
+        &lt;div style={{flex:1}}&gt;
+          &lt;div style={{display:&quot;flex&quot;,gap:8,flexWrap:&quot;wrap&quot;,marginBottom:10}}&gt;
+            {semGPAs.map(sg=&gt;(
+              &lt;div key={sg.sem} onClick={()=&gt;setActiveSem(sg.sem)} style={{cursor:&quot;pointer&quot;,background:activeSem===sg.sem?&quot;rgba(16,185,129,.2)&quot;:&quot;rgba(0,0,0,.2)&quot;,border:`1px solid ${activeSem===sg.sem?C.acc:C.border}`,borderRadius:9,padding:&quot;8px 14px&quot;,textAlign:&quot;center&quot;}}&gt;
+                &lt;div style={{fontSize:14,fontWeight:700,color:sg.gpa&gt;0?C.acc:C.muted}}&gt;{sg.gpa&gt;0?sg.gpa:&quot;—&quot;}&lt;/div&gt;
+                &lt;div style={{fontSize:10,color:C.muted}}&gt;Sem {sg.sem}&lt;/div&gt;
+              &lt;/div&gt;
+            ))}
+          &lt;/div&gt;
+          {cgpa&gt;0&amp;&amp;&lt;div style={{fontSize:12,color:C.muted}}&gt;CGPA = Σ(GP×Credits) / Σ Credits across all completed semesters = &lt;strong style={{color:C.acc}}&gt;{cgpa}&lt;/strong&gt;&lt;/div&gt;}
+        &lt;/div&gt;
+      &lt;/div&gt;
+      {/* Active Semester Input */}
+      &lt;div style={{...glass,padding:20}}&gt;
+        &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;space-between&quot;,marginBottom:16}}&gt;
+          &lt;h3 style={{fontSize:15,fontWeight:700,color:C.white}}&gt;Semester {activeSem} — Grade Entry&lt;/h3&gt;
+          &lt;div style={{display:&quot;flex&quot;,gap:6}}&gt;
+            {Object.keys(SEMESTER_SUBJECTS).map(s=&gt;(&lt;button key={s} onClick={()=&gt;setActiveSem(+s)} style={{...btnS,padding:&quot;5px 12px&quot;,fontSize:12,background:+s===activeSem?&quot;rgba(16,185,129,.2)&quot;:undefined,color:+s===activeSem?C.acc:C.muted}}&gt;Sem {s}&lt;/button&gt;))}
+          &lt;/div&gt;
+        &lt;/div&gt;
+        &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;repeat(auto-fill,minmax(300px,1fr))&quot;,gap:8}}&gt;
+          {(SEMESTER_SUBJECTS[activeSem]||[]).map((sub,i)=&gt;{const g=(semData[activeSem]||{})[i]||&quot;&quot;;return(
+            &lt;div key={i} style={{background:&quot;rgba(0,0,0,.2)&quot;,borderRadius:9,padding:&quot;11px 14px&quot;,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;space-between&quot;,gap:10}}&gt;
+              &lt;div style={{flex:1}}&gt;
+                &lt;div style={{fontSize:13,color:C.white,fontWeight:500}}&gt;{sub.name}&lt;/div&gt;
+                &lt;div style={{fontSize:11,color:C.muted}}&gt;{sub.credits} Credits · {gradeToPoint(g)} GP&lt;/div&gt;
+              &lt;/div&gt;
+              &lt;select value={g||&quot;—&quot;} onChange={e=&gt;setGrade(activeSem,i,e.target.value)} style={{...inp,width:70,padding:&quot;6px 10px&quot;,fontSize:13,color:g?gradeColor(g):C.muted}}&gt;
+                {GRADES_LIST.map(gr=&gt;(&lt;option key={gr} value={gr} style={{color:gradeColor(gr)}}&gt;{gr}&lt;/option&gt;))}
+              &lt;/select&gt;
+            &lt;/div&gt;
+          );})}
+        &lt;/div&gt;
+        {calcSemGPA(activeSem)&gt;0&amp;&amp;&lt;div style={{marginTop:14,background:&quot;rgba(16,185,129,.06)&quot;,border:`1px solid ${C.border}`,borderRadius:9,padding:13}}&gt;
+          &lt;span style={{fontSize:12,color:C.muted}}&gt;Semester {activeSem} GPA: &lt;/span&gt;
+          &lt;span style={{fontFamily:&quot;monospace&quot;,fontSize:13,color:C.acc}}&gt;({(SEMESTER_SUBJECTS[activeSem]||[]).map((s,i)=&gt;`${gradeToPoint((semData[activeSem]||{})[i]||&quot;&quot;)}×${s.credits}`).join(&quot;+&quot;)}) / {(SEMESTER_SUBJECTS[activeSem]||[]).reduce((a,s)=&gt;a+s.credits,0)} = &lt;strong&gt;{calcSemGPA(activeSem)}&lt;/strong&gt;&lt;/span&gt;
+        &lt;/div&gt;}
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+// STUDENT DASHBOARD
+// ══════════════════════════════════════════════════════════════
+function StudentDashboard({user,onLogout}){
+  const[tab,setTab]=useState(&quot;stats&quot;);
+  const[chatLog,setChatLog]=useState([]);
+  const[chatInput,setChatInput]=useState(&quot;&quot;);
+  const[chatLoading,setChatLoading]=useState(false);
+  const[chatErr,setChatErr]=useState(&quot;&quot;);
+  const chatRef=useRef(null);
+  const msgHistory=useRef([]);
+  const[stuHistory,setStuHistory]=useState([]);const[stuHistLoading,setStuHistLoading]=useState(false);
+
+  const yearmates=useMemo(()=&gt;[...ALL_STUDENTS.filter(s=&gt;s.yr===user.yr)].sort((a,b)=&gt;b.gpa-a.gpa),[user.yr]);
+  const myRank=useMemo(()=&gt;yearmates.findIndex(s=&gt;s.r===user.r)+1,[yearmates,user.r]);
+  const top3=yearmates.filter(s=&gt;s.gpa&gt;0).slice(0,3);
+  const totalCr=user.subjects.reduce((a,s)=&gt;a+s.credits,0);
+  const ws=user.grades.reduce((a,g,i)=&gt;a+(gradeToPoint(g)*(user.subjects[i]?.credits||0)),0);
+  const failures=user.grades.filter((g,i)=&gt;user.subjects[i]&amp;&amp;!passGrade(g)&amp;&amp;g!==&quot;&quot;).length;
+  const attNeeded=user.att&lt;75?Math.ceil((0.75*user.tot-user.pr)/0.25):0;
+
+  // ── Build PERSONALIZED RAG context ──
+  const buildPersonalRAG=()=&gt;{
+    const rank=myRank,total=yearmates.filter(s=&gt;s.gpa&gt;0).length;
+    const subjectDetail=user.subjects.map((sub,i)=&gt;{
+      const g=user.grades[i]||&quot;&quot;;const gp=gradeToPoint(g);const pass=passGrade(g);
+      return`  ${sub.code} | ${sub.name} | ${sub.credits}cr | Grade:${g||&quot;NA&quot;} | GP:${gp} | ${pass?&quot;PASS&quot;:&quot;FAIL/NA&quot;}`;
+    }).join(&quot;\n&quot;);
+    const top3str=top3.map((s,i)=&gt;`  ${i+1}. ${s.n}: GPA=${s.gpa}, Att=${s.att}%`).join(&quot;\n&quot;);
+    const arrearList=user.subjects.filter((_,i)=&gt;!passGrade(user.grades[i])&amp;&amp;user.grades[i]!==&quot;&quot;).map(s=&gt;s.name).join(&quot;, &quot;);
+    return`=== STUDENT PERSONAL DATA ===
+Name: ${user.n} | RegNo: ${user.r}
+Year: ${user.yr===2?&quot;II&quot;:&quot;III&quot;} | Semester: ${user.sem} | Community: ${user.com}
+Email: ${user.e} | Mobile: ${user.m}
+
+=== OFFICIAL EXAM RESULTS (Anna University Nov/Dec 2025) ===
+${subjectDetail}
+
+=== AUTO-CALCULATED GPA ===
+Formula: Σ(Grade Points × Credits) / Σ Credits
+= (${user.grades.map((g,i)=&gt;`${gradeToPoint(g)}×${user.subjects[i]?.credits||0}`).join(&quot;+&quot;)}) / ${totalCr}
+= ${ws} / ${totalCr} = ${user.gpa}
+
+=== ACADEMIC STANDING ===
+GPA: ${user.gpa} | Class Rank: #${rank} of ${total} students
+Arrear Subjects (${failures}): ${arrearList||&quot;NONE — All Passed!&quot;}
+
+=== ATTENDANCE ===
+${user.att}% | Present: ${user.pr} | Absent: ${user.ab} | Total: ${user.tot}
+${user.att&lt;75?`⚠️ SHORTAGE! Need ${attNeeded} more consecutive present classes to reach 75%.`:&quot;✅ Above 75% — No shortage.&quot;}
+
+=== TOP 3 CLASSMATES ===
+${top3str}
+
+=== ANNA UNIVERSITY GRADE SYSTEM ===
+O=10GP, A+=9GP, A=8GP, B+=7GP, B=6GP, C=5GP, S=10GP(Lab), U/UA=0GP(Fail/Absent)`;
+  };
+
+  // Initialize chat
+  useEffect(()=&gt;{
+    const intro={role:&quot;ai&quot;,text:`👋 Hello **${user.n.split(&quot; &quot;)[0]}**! I'm your AI Academic Assistant powered by RAG.\n\n📄 **Official Result Loaded:** Anna University Nov/Dec 2025\n\n📊 **Your Sem ${user.sem} GPA: ${user.gpa&gt;0?user.gpa:&quot;Not yet calculated&quot;}**\n${failures&gt;0?`⚠️ **${failures} Arrear${failures&gt;1?&quot;s&quot;:&quot;&quot;} detected**`:&quot;✅ **All subjects passed!**&quot;}\n🎯 **Rank: #${myRank}** in class\n📅 **Attendance: ${user.att}%**\n\nI have access to your complete official results and can:\n• Calculate GPA/CGPA step-by-step\n• Analyze arrears and improvement areas\n• Compare you with classmates\n• Calculate attendance shortage\n• Answer any academic question\n\nWhat would you like to know?`};
+    setChatLog([intro]);
+    msgHistory.current=[intro];
+  },[]);
+
+  useEffect(()=&gt;{if(chatRef.current)chatRef.current.scrollTop=chatRef.current.scrollHeight;},[chatLog]);
+
+  const sendChat=async()=&gt;{
+    const msg=chatInput.trim();if(!msg||chatLoading)return;
+    setChatInput(&quot;&quot;);setChatErr(&quot;&quot;);
+    const userMsg={role:&quot;user&quot;,text:msg};
+    setChatLog(l=&gt;[...l,userMsg]);
+    msgHistory.current=[...msgHistory.current,userMsg];
+    setChatLoading(true);
+
+    const ragContext=buildPersonalRAG();
+
+    const systemPrompt=`You are an intelligent academic AI assistant for a CSE student at Tagore Institute (affiliated to Anna University). You use RAG (Retrieval-Augmented Generation) — you have access to the student's official exam results, grade structure, and all academic data.
+
+${ragContext}
+
+=== KNOWLEDGE BASE (Anna University Regulations) ===
+- Minimum GPA to pass: 5.0 (Grade C)
+- Minimum attendance required: 75%
+- Arrear exam conducted every semester end
+- CGPA = Σ(all semesters GP×Credits) / Σ all credits
+- Students below 75% attendance cannot appear for exams
+
+INSTRUCTIONS:
+1. Always calculate GPA using exact formula with step-by-step working
+2. Show subject-wise grade analysis when relevant
+3. For attendance shortage, calculate precisely: need = ceil((0.75×total - present) / 0.25)
+4. Compare student with classmates when asked
+5. Give specific actionable advice for arrear clearance
+6. Format responses clearly with headers and bullet points
+7. Be encouraging but realistic
+8. Keep responses concise unless doing calculations`;
+
+    try{
+      const apiMsgs=msgHistory.current.slice(-12).map(m=&gt;({role:m.role===&quot;ai&quot;?&quot;assistant&quot;:&quot;user&quot;,content:m.text}));
+      const res=await fetch(&quot;https://api.anthropic.com/v1/messages&quot;,{
+        method:&quot;POST&quot;,headers:{&quot;Content-Type&quot;:&quot;application/json&quot;},
+        body:JSON.stringify({model:&quot;claude-sonnet-4-20250514&quot;,max_tokens:900,system:systemPrompt,messages:apiMsgs})
+      });
+      if(!res.ok){const d=await res.json().catch(()=&gt;({}));throw new Error(d.error?.message||`API Error ${res.status}`);}
+      const data=await res.json();
+      const aiText=data.content?.[0]?.text||&quot;Unable to process. Please try again.&quot;;
+      const aiMsg={role:&quot;ai&quot;,text:aiText};
+      setChatLog(l=&gt;[...l,aiMsg]);
+      msgHistory.current=[...msgHistory.current,aiMsg];
+    }catch(e){
+      const errMsg={role:&quot;ai&quot;,text:`⚠️ Error: ${e.message}\n\nPlease try again.`};
+      setChatLog(l=&gt;[...l,errMsg]);
+      msgHistory.current=[...msgHistory.current,errMsg];
+      setChatErr(e.message);
+    }
+    setChatLoading(false);
+  };
+
+  const loadStuHistory=async()=&gt;{setStuHistLoading(true);const keys=await STORE.list(`att_${user.yr}_`);const recs=[];for(const k of keys.slice(0,40)){const rec=await STORE.get(k);if(rec?.attendance?.[user.r])recs.push({...rec,myStatus:rec.attendance[user.r]});}recs.sort((a,b)=&gt;new Date(b.date)-new Date(a.date));setStuHistory(recs);setStuHistLoading(false);};
+  useEffect(()=&gt;{if(tab===&quot;history&quot;)loadStuHistory();},[tab]);
+
+  const medals=[&quot;🥇&quot;,&quot;🥈&quot;,&quot;🥉&quot;];
+  const podiumOrder=top3.length&gt;=3?[top3[1],top3[0],top3[2]]:top3;
+  const podiumPos=[2,1,3];const podiumColors={1:C.gold,2:&quot;#94a3b8&quot;,3:&quot;#cd7f32&quot;};
+  const TABS=[[&quot;stats&quot;,&quot;📊 My Stats&quot;],[&quot;history&quot;,&quot;🕐 Attendance&quot;],[&quot;leaderboard&quot;,&quot;🏆 Leaderboard&quot;],[&quot;chatbot&quot;,&quot;🤖 AI Assistant&quot;],[&quot;cgpa&quot;,&quot;🎓 CGPA Calc&quot;]];
+
+  return(
+    &lt;div style={{minHeight:&quot;100vh&quot;,background:`linear-gradient(160deg,${C.navy},${C.navy2})`,fontFamily:&quot;'Sora',sans-serif&quot;}}&gt;
+      {/* Topbar */}
+      &lt;div style={{background:&quot;rgba(10,22,40,.96)&quot;,backdropFilter:&quot;blur(12px)&quot;,borderBottom:`1px solid ${C.border}`,position:&quot;sticky&quot;,top:0,zIndex:100}}&gt;
+        &lt;div style={{maxWidth:1100,margin:&quot;0 auto&quot;,padding:&quot;0 22px&quot;}}&gt;
+          &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;space-between&quot;,height:52}}&gt;
+            &lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:10}}&gt;&lt;Avatar name={user.n} size={34}/&gt;&lt;div&gt;&lt;div style={{fontSize:13,fontWeight:700,color:C.white}}&gt;{user.n}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted}}&gt;{user.r} · {user.yr===2?&quot;II&quot;:&quot;III&quot;} Year CSE · Sem {user.sem}&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;
+            &lt;div style={{display:&quot;flex&quot;,gap:4,alignItems:&quot;center&quot;,flexWrap:&quot;wrap&quot;}}&gt;
+              {TABS.map(([k,l])=&gt;(&lt;button key={k} onClick={()=&gt;setTab(k)} style={{background:tab===k?&quot;rgba(16,185,129,.15)&quot;:&quot;transparent&quot;,color:tab===k?C.acc:C.muted,border:`1px solid ${tab===k?C.border:&quot;transparent&quot;}`,borderRadius:8,padding:&quot;5px 12px&quot;,fontFamily:&quot;inherit&quot;,fontSize:12,fontWeight:tab===k?600:400,cursor:&quot;pointer&quot;}}&gt;{l}&lt;/button&gt;))}
+              &lt;button style={{...btnD,marginLeft:8,fontSize:12,padding:&quot;6px 12px&quot;}} onClick={onLogout}&gt;Logout&lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+
+      &lt;div style={{maxWidth:1100,margin:&quot;0 auto&quot;,padding:&quot;20px 22px&quot;}}&gt;
+
+        {/* STATS */}
+        {tab===&quot;stats&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;repeat(auto-fill,minmax(155px,1fr))&quot;,gap:12,marginBottom:18}}&gt;
+              {[[&quot;⭐&quot;,&quot;Official GPA&quot;,user.gpa&gt;0?user.gpa:&quot;—&quot;,`Sem ${user.sem}`,user.gpa&gt;=8?C.acc:user.gpa&gt;=7?C.gold:C.danger],[&quot;📊&quot;,&quot;GPA Calc.&quot;,user.gpa&gt;0?user.gpa:&quot;—&quot;,`${ws}/${totalCr} Cr`,C.acc],[&quot;📅&quot;,&quot;Attendance&quot;,`${user.att}%`,`${user.pr}P / ${user.ab}A`,attColor(user.att)],[&quot;🏅&quot;,&quot;Class Rank&quot;,myRank&gt;0?`#${myRank}`:&quot;—&quot;,`of ${yearmates.filter(s=&gt;s.gpa&gt;0).length}`,C.gold],[failures===0?&quot;✅&quot;:&quot;⚠️&quot;,&quot;Arrears&quot;,failures,failures===0?&quot;All Clear!&quot;:&quot;Subjects&quot;,failures===0?C.acc:C.danger]].map(([icon,label,val,sub,color])=&gt;(
+                &lt;div key={label} style={{...glass,padding:16}}&gt;&lt;div style={{fontSize:20,marginBottom:5}}&gt;{icon}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted,textTransform:&quot;uppercase&quot;,letterSpacing:.5}}&gt;{label}&lt;/div&gt;&lt;div style={{fontSize:26,fontWeight:700,color,lineHeight:1.1,marginTop:3}}&gt;{val}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted,marginTop:2}}&gt;{sub}&lt;/div&gt;&lt;/div&gt;
+              ))}
+            &lt;/div&gt;
+            &lt;div style={{display:&quot;grid&quot;,gridTemplateColumns:&quot;1fr 1fr&quot;,gap:16,marginBottom:16}}&gt;
+              {/* Attendance */}
+              &lt;div style={{...glass,padding:20}}&gt;
+                &lt;h3 style={{fontSize:14,fontWeight:700,color:C.white,marginBottom:14}}&gt;Attendance Status&lt;/h3&gt;
+                &lt;div style={{display:&quot;flex&quot;,gap:16,alignItems:&quot;center&quot;}}&gt;
+                  &lt;svg width={84} height={84} viewBox=&quot;0 0 84 84&quot;&gt;&lt;circle cx={42} cy={42} r={35} fill=&quot;none&quot; stroke=&quot;rgba(255,255,255,.06)&quot; strokeWidth={9}/&gt;&lt;circle cx={42} cy={42} r={35} fill=&quot;none&quot; stroke={attColor(user.att)} strokeWidth={9} strokeDasharray={`${2*Math.PI*35*user.att/100} ${2*Math.PI*35*(1-user.att/100)}`} strokeDashoffset={2*Math.PI*35*.25} strokeLinecap=&quot;round&quot;/&gt;&lt;text x={42} y={39} textAnchor=&quot;middle&quot; fill=&quot;#fff&quot; fontSize={15} fontWeight={700} fontFamily=&quot;Sora,sans-serif&quot;&gt;{user.att}%&lt;/text&gt;&lt;text x={42} y={54} textAnchor=&quot;middle&quot; fill=&quot;#94a3b8&quot; fontSize={9} fontFamily=&quot;Sora,sans-serif&quot;&gt;Att.&lt;/text&gt;&lt;/svg&gt;
+                  &lt;div style={{flex:1}}&gt;{[[&quot;Present&quot;,user.pr,C.acc],[&quot;Absent&quot;,user.ab,C.danger],[&quot;Total&quot;,user.tot,C.muted]].map(([l,v,c])=&gt;(&lt;div key={l} style={{display:&quot;flex&quot;,justifyContent:&quot;space-between&quot;,padding:&quot;4px 0&quot;,borderBottom:&quot;1px solid rgba(255,255,255,.04)&quot;}}&gt;&lt;span style={{fontSize:12.5,color:C.muted}}&gt;{l}&lt;/span&gt;&lt;span style={{fontSize:12.5,fontWeight:700,color:c}}&gt;{v}&lt;/span&gt;&lt;/div&gt;))}
+                  {user.att&lt;75&amp;&amp;&lt;div style={{marginTop:9,padding:&quot;7px 10px&quot;,background:&quot;rgba(239,68,68,.1)&quot;,border:&quot;1px solid rgba(239,68,68,.2)&quot;,borderRadius:7,fontSize:11.5,color:C.danger}}&gt;⚠️ Below 75%! Need {attNeeded} more classes&lt;/div&gt;}&lt;/div&gt;
+                &lt;/div&gt;
+              &lt;/div&gt;
+              {/* GPA Breakdown */}
+              &lt;div style={{...glass,padding:20}}&gt;
+                &lt;h3 style={{fontSize:14,fontWeight:700,color:C.white,marginBottom:12}}&gt;GPA Auto-Calculation&lt;/h3&gt;
+                &lt;div style={{fontSize:11.5,color:C.muted,marginBottom:7}}&gt;Official Sem {user.sem} results · {totalCr} total credits&lt;/div&gt;
+                &lt;div style={{background:&quot;rgba(0,0,0,.25)&quot;,borderRadius:8,padding:11,fontFamily:&quot;monospace&quot;,fontSize:11.5}}&gt;
+                  &lt;div style={{color:C.muted}}&gt;= ({user.grades.map((g,i)=&gt;`${gradeToPoint(g||&quot;&quot;)}×${user.subjects[i]?.credits||0}`).join(&quot;+&quot;)})&lt;/div&gt;
+                  &lt;div style={{color:C.muted}}&gt;= {ws} / {totalCr}&lt;/div&gt;
+                  &lt;div style={{color:C.acc,fontWeight:700,fontSize:14}}&gt;= {user.gpa&gt;0?user.gpa:&quot;—&quot;}&lt;/div&gt;
+                &lt;/div&gt;
+                {failures&gt;0&amp;&amp;&lt;div style={{marginTop:10,padding:&quot;8px 11px&quot;,background:&quot;rgba(239,68,68,.08)&quot;,border:&quot;1px solid rgba(239,68,68,.2)&quot;,borderRadius:7,fontSize:11.5,color:C.danger}}&gt;⚠️ {failures} arrear{failures&gt;1?&quot;s&quot;:&quot;&quot;}: {user.subjects.filter((_,i)=&gt;!passGrade(user.grades[i])&amp;&amp;user.grades[i]!==&quot;&quot;).map(s=&gt;s.name).join(&quot;, &quot;)}&lt;/div&gt;}
+              &lt;/div&gt;
+            &lt;/div&gt;
+            {/* Subject results */}
+            &lt;div style={{...glass,padding:20}}&gt;
+              &lt;h3 style={{fontSize:14,fontWeight:700,color:C.white,marginBottom:16}}&gt;Official Results — Semester {user.sem} (Anna University Nov/Dec 2025)&lt;/h3&gt;
+              &lt;div style={{display:&quot;flex&quot;,flexDirection:&quot;column&quot;,gap:10}}&gt;
+                {user.subjects.map((sub,i)=&gt;{const g=user.grades[i]||&quot;&quot;;const gp=gradeToPoint(g);const pass=passGrade(g);const c=gradeColor(g);return(
+                  &lt;div key={sub.code} style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:12,padding:&quot;6px 0&quot;}}&gt;
+                    &lt;div style={{width:220,flexShrink:0}}&gt;&lt;div style={{fontSize:12.5,fontWeight:500,color:C.white}}&gt;{sub.name}&lt;/div&gt;&lt;div style={{fontSize:10.5,color:C.muted}}&gt;{sub.code} · {sub.credits} Cr&lt;/div&gt;&lt;/div&gt;
+                    &lt;div style={{flex:1}}&gt;&lt;Bar val={gp} max={10} color={!g?&quot;rgba(100,116,139,.2)&quot;:pass?c:&quot;#ef4444&quot;}/&gt;&lt;/div&gt;
+                    &lt;div style={{display:&quot;flex&quot;,gap:8,alignItems:&quot;center&quot;,width:90,justifyContent:&quot;flex-end&quot;}}&gt;
+                      &lt;span style={{fontSize:11,color:C.muted}}&gt;{gp} GP&lt;/span&gt;
+                      &lt;GradeChip g={g}/&gt;
+                    &lt;/div&gt;
+                  &lt;/div&gt;
+                );})}
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* ATTENDANCE HISTORY */}
+        {tab===&quot;history&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:20,marginBottom:16}}&gt;
+              &lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 6px&quot;}}&gt;🕐 My Attendance Records&lt;/h2&gt;
+              &lt;p style={{color:C.muted,fontSize:12.5,margin:&quot;0 0 12px&quot;}}&gt;Faculty-saved attendance records for your register number&lt;/p&gt;
+              &lt;div style={{display:&quot;flex&quot;,gap:10}}&gt;
+                {stuHistory.length&gt;0&amp;&amp;[[&quot;Present&quot;,stuHistory.filter(r=&gt;r.myStatus===&quot;P&quot;).length,C.acc],[&quot;Absent&quot;,stuHistory.filter(r=&gt;r.myStatus===&quot;A&quot;).length,C.danger]].map(([l,v,c])=&gt;(&lt;span key={l} style={{...pill(c),fontSize:12.5,padding:&quot;5px 12px&quot;}}&gt;{l}: {v}&lt;/span&gt;))}
+                &lt;button style={btnS} onClick={loadStuHistory}&gt;🔄 Refresh&lt;/button&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            {stuHistLoading&amp;&amp;&lt;div style={{...glass,padding:30,textAlign:&quot;center&quot;,color:C.muted}}&gt;Loading…&lt;/div&gt;}
+            {!stuHistLoading&amp;&amp;stuHistory.length===0&amp;&amp;&lt;div style={{...glass,padding:40,textAlign:&quot;center&quot;}}&gt;&lt;div style={{fontSize:40,marginBottom:10}}&gt;📭&lt;/div&gt;&lt;div style={{color:C.muted}}&gt;No attendance records found yet.&lt;/div&gt;&lt;div style={{color:C.muted,fontSize:11,marginTop:5}}&gt;Ask faculty to save attendance from the portal.&lt;/div&gt;&lt;/div&gt;}
+            {!stuHistLoading&amp;&amp;stuHistory.length&gt;0&amp;&amp;&lt;div style={{...glass,overflow:&quot;hidden&quot;}}&gt;
+              &lt;div style={{overflowY:&quot;auto&quot;,maxHeight:480}}&gt;
+                &lt;table style={{width:&quot;100%&quot;,borderCollapse:&quot;collapse&quot;,fontSize:12.5}}&gt;
+                  &lt;thead&gt;&lt;tr style={{background:&quot;rgba(16,185,129,.06)&quot;}}&gt;{[&quot;#&quot;,&quot;Date&quot;,&quot;Subject&quot;,&quot;Status&quot;,&quot;Class Stats&quot;].map(h=&gt;(&lt;th key={h} style={{padding:&quot;9px 13px&quot;,textAlign:&quot;left&quot;,color:C.acc,fontWeight:600,fontSize:11,letterSpacing:.5,borderBottom:`1px solid ${C.border}`}}&gt;{h}&lt;/th&gt;))}&lt;/tr&gt;&lt;/thead&gt;
+                  &lt;tbody&gt;{stuHistory.map((rec,i)=&gt;(&lt;tr key={i} style={{borderBottom:&quot;1px solid rgba(255,255,255,.03)&quot;,background:rec.myStatus===&quot;P&quot;?&quot;rgba(16,185,129,.04)&quot;:&quot;rgba(239,68,68,.04)&quot;}}&gt;&lt;td style={{padding:&quot;9px 13px&quot;,color:C.muted}}&gt;{i+1}&lt;/td&gt;&lt;td style={{padding:&quot;9px 13px&quot;,color:C.white,fontWeight:500}}&gt;{rec.date}&lt;/td&gt;&lt;td style={{padding:&quot;9px 13px&quot;,color:C.muted,fontSize:12}}&gt;{rec.subject}&lt;/td&gt;&lt;td style={{padding:&quot;9px 13px&quot;}}&gt;&lt;span style={pill(rec.myStatus===&quot;P&quot;?C.acc:C.danger)}&gt;{rec.myStatus===&quot;P&quot;?&quot;✓ PRESENT&quot;:&quot;✗ ABSENT&quot;}&lt;/span&gt;&lt;/td&gt;&lt;td style={{padding:&quot;9px 13px&quot;,color:C.muted,fontSize:11.5}}&gt;{rec.present}P / {rec.absent}A / {rec.total}Total&lt;/td&gt;&lt;/tr&gt;))}&lt;/tbody&gt;
+                &lt;/table&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;}
+          &lt;/div&gt;
+        )}
+
+        {/* LEADERBOARD */}
+        {tab===&quot;leaderboard&quot;&amp;&amp;(
+          &lt;div&gt;
+            &lt;div style={{...glass,padding:18,marginBottom:16}}&gt;&lt;h2 style={{fontFamily:&quot;'DM Serif Display',serif&quot;,fontWeight:400,fontSize:21,color:C.white,margin:&quot;0 0 3px&quot;}}&gt;🏆 Official GPA Leaderboard&lt;/h2&gt;&lt;p style={{color:C.muted,fontSize:12.5,margin:0}}&gt;{user.yr===2?&quot;II&quot;:&quot;III&quot;} Year · Ranked from official Anna University Nov/Dec 2025 results · {yearmates.filter(s=&gt;s.gpa&gt;0).length} students&lt;/p&gt;&lt;/div&gt;
+            {/* Podium */}
+            &lt;div style={{display:&quot;flex&quot;,justifyContent:&quot;center&quot;,alignItems:&quot;flex-end&quot;,gap:14,marginBottom:22,flexWrap:&quot;wrap&quot;}}&gt;
+              {podiumOrder.map((s,idx)=&gt;{if(!s)return null;const pos=podiumPos[idx],c=podiumColors[pos],me=s.r===user.r;return(
+                &lt;div key={s.r} style={{display:&quot;flex&quot;,flexDirection:&quot;column&quot;,alignItems:&quot;center&quot;,gap:7}}&gt;
+                  &lt;div style={{fontSize:22}}&gt;{medals[pos-1]}&lt;/div&gt;
+                  &lt;div style={{...glass,width:118,padding:13,textAlign:&quot;center&quot;,border:`1px solid ${me?C.acc:c}44`,position:&quot;relative&quot;,background:me?&quot;rgba(16,185,129,.08)&quot;:undefined}}&gt;
+                    {me&amp;&amp;&lt;div style={{position:&quot;absolute&quot;,top:-8,left:&quot;50%&quot;,transform:&quot;translateX(-50%)&quot;,background:C.acc,color:&quot;#fff&quot;,fontSize:9,fontWeight:700,padding:&quot;2px 7px&quot;,borderRadius:10,whiteSpace:&quot;nowrap&quot;}}&gt;YOU&lt;/div&gt;}
+                    &lt;Avatar name={s.n} size={38} color={c}/&gt;
+                    &lt;div style={{fontSize:12,fontWeight:600,color:C.white,marginTop:6,lineHeight:1.3}}&gt;{s.n.split(&quot; &quot;)[0]}&lt;/div&gt;
+                    &lt;div style={{fontSize:10,color:C.muted,marginTop:2}}&gt;{s.r.slice(-6)}&lt;/div&gt;
+                    &lt;div style={{fontSize:20,fontWeight:700,color:c,marginTop:7}}&gt;{s.gpa}&lt;/div&gt;
+                    &lt;div style={{fontSize:10,color:C.muted}}&gt;GPA&lt;/div&gt;
+                  &lt;/div&gt;
+                  &lt;div style={{width:44,borderRadius:&quot;4px 4px 0 0&quot;,background:`${c}33`,height:{1:125,2:88,3:68}[pos],display:&quot;flex&quot;,alignItems:&quot;flex-start&quot;,justifyContent:&quot;center&quot;,paddingTop:6}}&gt;&lt;span style={{color:c,fontWeight:700,fontSize:14}}&gt;{pos}&lt;/span&gt;&lt;/div&gt;
+                &lt;/div&gt;
+              );})}
+            &lt;/div&gt;
+            &lt;div style={{...glass,overflow:&quot;hidden&quot;}}&gt;
+              &lt;div style={{overflowY:&quot;auto&quot;,maxHeight:420}}&gt;
+                &lt;table style={{width:&quot;100%&quot;,borderCollapse:&quot;collapse&quot;,fontSize:12.5}}&gt;
+                  &lt;thead&gt;&lt;tr style={{background:&quot;rgba(16,185,129,.06)&quot;}}&gt;{[&quot;Rank&quot;,&quot;Student&quot;,&quot;GPA&quot;,&quot;Arrears&quot;,&quot;Attendance&quot;].map(h=&gt;(&lt;th key={h} style={{padding:&quot;9px 13px&quot;,textAlign:&quot;left&quot;,color:C.acc,fontWeight:600,fontSize:11,letterSpacing:.5,borderBottom:`1px solid ${C.border}`}}&gt;{h}&lt;/th&gt;))}&lt;/tr&gt;&lt;/thead&gt;
+                  &lt;tbody&gt;{yearmates.map((s,i)=&gt;{const me=s.r===user.r;return(
+                    &lt;tr key={s.r} style={{background:me?&quot;rgba(16,185,129,.07)&quot;:&quot;&quot;,borderBottom:&quot;1px solid rgba(255,255,255,.03)&quot;}}&gt;
+                      &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;{i&lt;3?medals[i]:&lt;span style={{color:C.muted}}&gt;#{i+1}&lt;/span&gt;}&lt;/td&gt;
+                      &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;div style={{display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:8}}&gt;&lt;Avatar name={s.n} size={24} color={me?C.acc:C.muted}/&gt;&lt;div&gt;&lt;div style={{fontSize:12.5,fontWeight:me?700:400,color:C.white,display:&quot;flex&quot;,gap:5,alignItems:&quot;center&quot;}}&gt;{s.n}{me&amp;&amp;&lt;span style={pill(C.acc)}&gt;YOU&lt;/span&gt;}&lt;/div&gt;&lt;div style={{fontSize:10,color:C.muted}}&gt;{s.r}&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&lt;/td&gt;
+                      &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;span style={{color:s.gpa&gt;=8?C.acc:s.gpa&gt;=7?C.gold:s.gpa&gt;0?C.danger:C.muted,fontWeight:700,fontSize:13}}&gt;{s.gpa&gt;0?s.gpa:&quot;—&quot;}&lt;/span&gt;&lt;/td&gt;
+                      &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;{s.failedSubjects&gt;0?&lt;span style={pill(C.danger)}&gt;{s.failedSubjects} arrear{s.failedSubjects&gt;1?&quot;s&quot;:&quot;&quot;}&lt;/span&gt;:&lt;span style={pill(C.acc)}&gt;Clear&lt;/span&gt;}&lt;/td&gt;
+                      &lt;td style={{padding:&quot;8px 13px&quot;}}&gt;&lt;span style={{color:attColor(s.att)}}&gt;{s.att}%&lt;/span&gt;&lt;/td&gt;
+                    &lt;/tr&gt;
+                  );})}
+                  &lt;/tbody&gt;
+                &lt;/table&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* AI CHATBOT — RAG powered */}
+        {tab===&quot;chatbot&quot;&amp;&amp;(
+          &lt;div style={{...glass,overflow:&quot;hidden&quot;,display:&quot;flex&quot;,flexDirection:&quot;column&quot;,height:&quot;calc(100vh - 130px)&quot;}}&gt;
+            &lt;div style={{padding:&quot;12px 18px&quot;,borderBottom:`1px solid ${C.border}`,display:&quot;flex&quot;,alignItems:&quot;center&quot;,gap:10}}&gt;
+              &lt;div style={{width:36,height:36,borderRadius:11,background:&quot;rgba(16,185,129,.2)&quot;,display:&quot;flex&quot;,alignItems:&quot;center&quot;,justifyContent:&quot;center&quot;,fontSize:18}}&gt;🤖&lt;/div&gt;
+              &lt;div&gt;&lt;div style={{fontWeight:700,fontSize:14,color:C.white}}&gt;Academic AI Assistant (RAG-powered)&lt;/div&gt;&lt;div style={{fontSize:10.5,color:C.acc}}&gt;● Loaded: Official Results + Subject Credits + Your Personal Data&lt;/div&gt;&lt;/div&gt;
+              &lt;div style={{marginLeft:&quot;auto&quot;,display:&quot;flex&quot;,gap:7,flexWrap:&quot;wrap&quot;}}&gt;
+                &lt;span style={pill(C.acc)}&gt;GPA: {user.gpa&gt;0?user.gpa:&quot;—&quot;}&lt;/span&gt;
+                &lt;span style={pill(failures===0?C.acc:C.danger)}&gt;{failures===0?&quot;No Arrears&quot;:`${failures} Arrear${failures&gt;1?&quot;s&quot;:&quot;&quot;}`}&lt;/span&gt;
+                &lt;span style={pill(attColor(user.att))}&gt;Att: {user.att}%&lt;/span&gt;
+              &lt;/div&gt;
+            &lt;/div&gt;
+            &lt;div ref={chatRef} style={{flex:1,padding:&quot;16px 18px&quot;,overflowY:&quot;auto&quot;,display:&quot;flex&quot;,flexDirection:&quot;column&quot;,gap:12}}&gt;
+              {chatLog.map((m,i)=&gt;(
+                &lt;div key={i} style={{display:&quot;flex&quot;,flexDirection:&quot;column&quot;,alignItems:m.role===&quot;user&quot;?&quot;flex-end&quot;:&quot;flex-start&quot;}}&gt;
+                  {m.role===&quot;ai&quot;&amp;&amp;&lt;span style={{fontSize:10,color:C.muted,marginBottom:3,marginLeft:4}}&gt;🤖 AI Assistant&lt;/span&gt;}
+                  &lt;div style={{maxWidth:&quot;84%&quot;,padding:&quot;11px 14px&quot;,borderRadius:13,borderBottomRightRadius:m.role===&quot;user&quot;?3:13,borderBottomLeftRadius:m.role===&quot;ai&quot;?3:13,background:m.role===&quot;user&quot;?&quot;rgba(16,185,129,.18)&quot;:&quot;rgba(10,20,42,.88)&quot;,border:`1px solid ${m.role===&quot;user&quot;?&quot;rgba(16,185,129,.3)&quot;:C.border}`,fontSize:13.5,color:C.white,lineHeight:1.65,whiteSpace:&quot;pre-wrap&quot;,wordBreak:&quot;break-word&quot;}}&gt;{m.text}&lt;/div&gt;
+                &lt;/div&gt;
+              ))}
+              {chatLoading&amp;&amp;&lt;div style={{display:&quot;flex&quot;}}&gt;&lt;div style={{padding:&quot;10px 14px&quot;,borderRadius:13,borderBottomLeftRadius:3,background:&quot;rgba(10,20,42,.88)&quot;,border:`1px solid ${C.border}`,fontSize:13,color:C.muted}}&gt;Retrieving from knowledge base…&lt;/div&gt;&lt;/div&gt;}
+            &lt;/div&gt;
+            &lt;div style={{padding:&quot;8px 16px&quot;,display:&quot;flex&quot;,gap:7,flexWrap:&quot;wrap&quot;,borderTop:&quot;1px solid rgba(255,255,255,.04)&quot;}}&gt;
+              {[&quot;Calculate my GPA step-by-step&quot;,&quot;Which subjects did I fail?&quot;,&quot;Attendance shortage calculation&quot;,&quot;How to improve my CGPA?&quot;,&quot;Compare with class toppers&quot;,&quot;Arrear clearance strategy&quot;].map(q=&gt;(&lt;button key={q} onClick={()=&gt;setChatInput(q)} style={{...btnS,fontSize:11,padding:&quot;4px 10px&quot;}}&gt;{q}&lt;/button&gt;))}
+            &lt;/div&gt;
+            &lt;div style={{padding:&quot;11px 16px 14px&quot;,display:&quot;flex&quot;,gap:9,borderTop:`1px solid ${C.border}`}}&gt;
+              &lt;input style={{...inp,flex:1}} placeholder=&quot;Ask about your results, GPA, arrears, attendance, CGPA calculation…&quot; value={chatInput} onChange={e=&gt;setChatInput(e.target.value)} onKeyDown={e=&gt;e.key===&quot;Enter&quot;&amp;&amp;!e.shiftKey&amp;&amp;sendChat()}/&gt;
+              &lt;button style={btnP} onClick={sendChat} disabled={chatLoading}&gt;Send →&lt;/button&gt;
+            &lt;/div&gt;
+          &lt;/div&gt;
+        )}
+
+        {/* CGPA CALCULATOR (student view) */}
+        {tab===&quot;cgpa&quot;&amp;&amp;&lt;CGPACalculator/&gt;}
+      &lt;/div&gt;
+    &lt;/div&gt;
+  );
+}
+
+// ══════════════════════════════════════════════════════════════
+// ROOT
+// ══════════════════════════════════════════════════════════════
+export default function App(){
+  const[user,setUser]=useState(null);
+  return(
+    &lt;&gt;
+      &lt;style&gt;{`
+        @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&amp;family=Sora:wght@300;400;500;600;700&amp;display=swap');
+        *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+        body{background:#0a1628;min-height:100vh}
+        select option{background:#0c1d38;color:#f1f5f9}
+        input[type=date]::-webkit-calendar-picker-indicator{filter:invert(1) opacity(.5);cursor:pointer}
+        ::-webkit-scrollbar{width:4px;height:4px}
+        ::-webkit-scrollbar-thumb{background:rgba(16,185,129,.25);border-radius:4px}
+        ::-webkit-scrollbar-track{background:transparent}
+        @keyframes pulse{0%,100%{opacity:.3}50%{opacity:1}}
+      `}&lt;/style&gt;
+      {!user&amp;&amp;&lt;Login onLogin={setUser}/&gt;}
+      {user?.type===&quot;faculty&quot;&amp;&amp;&lt;FacultyDashboard user={user} onLogout={()=&gt;setUser(null)}/&gt;}
+      {user?.type===&quot;student&quot;&amp;&amp;&lt;StudentDashboard user={user} onLogout={()=&gt;setUser(null)}/&gt;}
+    &lt;/&gt;
+  );
+}</pre>
+</body>
+</html>
